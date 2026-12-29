@@ -77,10 +77,13 @@ jobs:
           CONFIG_DEBUG_UART_PHYS=0x1010f000
           CONFIG_DEBUG_UART_VIRT=0xfeb0f000
           CONFIG_DEBUG_UART_8250_WORD=y
+          # DW APB UART register stride is 4 bytes (reg-shift=2); default shift=0
+          # causes misaligned 32-bit LSR read -> alignment fault -> silent WDT reset
+          CONFIG_DEBUG_UART_8250_SHIFT=2
           CONFIG_EARLY_PRINTK=y
           EOF
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
-          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION_NONE|ARCH_SD5116|KERNEL_XZ|DEBUG_LL|DEBUG_LL_UART_8250|DEBUG_UART_PHYS|EARLY_PRINTK)' linux/.config
+          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION_NONE|ARCH_SD5116|KERNEL_XZ|DEBUG_LL|DEBUG_LL_UART_8250|DEBUG_UART_PHYS|DEBUG_UART_8250_SHIFT|EARLY_PRINTK)' linux/.config
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)" \
             zImage hisilicon/sd5116-huawei-hg8310.dtb
           ls -lh linux/arch/arm/boot/zImage \
