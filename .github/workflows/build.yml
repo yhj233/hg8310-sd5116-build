@@ -90,6 +90,11 @@ jobs:
             linux/arch/arm/boot/dts/hisilicon/sd5116-huawei-hg8310.dtb
           cp linux/arch/arm/boot/zImage zImage
           cp linux/arch/arm/boot/dts/hisilicon/sd5116-huawei-hg8310.dtb sd5116-huawei-hg8310.dtb
+          # HG8310 vendor U-Boot always extracts payload to 0x80008000; the 9.5 MB
+          # decompressed Image would overwrite any externally-placed DTB, so the
+          # DTB must ride INSIDE the zImage (CONFIG_ARM_APPENDED_DTB=y in defconfig).
+          cat zImage sd5116-huawei-hg8310.dtb > zImage_dtb
+          ls -l zImage zImage_dtb
 
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
@@ -97,17 +102,13 @@ jobs:
           tag_name: hg8310-ram-boot
           name: HG8310 SD5116 RAM-only boot (no flash write)
           body: |
-            HG8310 U-Boot (no `go`/`sf` cmd; env blob @0x80000 gives bootdelay=5):
-            interrupt during bootdelay, then:
-            ```
-            printenv
-            tftpboot 0x80E08000 hg8310-test.uimg
-            bootm 0x80E08000
-            ```
-            uImage payload = trampoline + zImage + DTB (hg8310_make_flash.py).
+            HG8310 SD5116 RAM-boot (vendor U-Boot bootm path, payload @0x80008000).
+            zImage_dtb = zImage with appended DTB (bootm extracts payload to
+            0x80008000 and jumps there; trampoline at payload head jumps zImage).
           overwrite_files: true
           files: |
             zImage
+            zImage_dtb
             sd5116-huawei-hg8310.dtb
             trampoline.bin
             initramfs/busybox
