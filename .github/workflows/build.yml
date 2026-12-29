@@ -65,9 +65,9 @@ jobs:
         run: |
           set -e
           cp sd5116-huawei-hg8310.dts linux/arch/arm/boot/dts/hisilicon/
-          sed -i '/sd5116-fiberhome-an5506-01a.dtb/a\	sd5116-huawei-hg8310.dtb' \
-            linux/arch/arm/boot/dts/hisilicon/Makefile
-          export ONU_ROOT="$GITHUB_WORKSPACE/hg8310-build"
+          printf 'dtb-$(CONFIG_ARCH_SD5116) += sd5116-huawei-hg8310.dtb\n' \
+            >> linux/arch/arm/boot/dts/hisilicon/Makefile
+          export ONU_ROOT="$GITHUB_WORKSPACE"
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- sd5116_defconfig
           sed -i "s|^CONFIG_INITRAMFS_SOURCE=.*|CONFIG_INITRAMFS_SOURCE=\"${ONU_ROOT}/initramfs/initramfs_list\"|" linux/.config
           grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION_NONE|ARCH_SD5116|KERNEL_XZ)' linux/.config
