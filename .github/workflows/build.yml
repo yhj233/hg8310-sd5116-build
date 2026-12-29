@@ -70,7 +70,17 @@ jobs:
           export ONU_ROOT="$GITHUB_WORKSPACE"
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- sd5116_defconfig
           sed -i "s|^CONFIG_INITRAMFS_SOURCE=.*|CONFIG_INITRAMFS_SOURCE=\"${ONU_ROOT}/initramfs/initramfs_list\"|" linux/.config
-          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION_NONE|ARCH_SD5116|KERNEL_XZ)' linux/.config
+          # earlyprintk / DEBUG_LL: console=ttyS1 earlyprintk (earlycon crashes on parse_early_param)
+          cat >> linux/.config <<'EOF'
+          CONFIG_DEBUG_LL=y
+          CONFIG_DEBUG_LL_UART_8250=y
+          CONFIG_DEBUG_UART_PHYS=0x1010f000
+          CONFIG_DEBUG_UART_VIRT=0xfeb0f000
+          CONFIG_DEBUG_UART_8250_WORD=y
+          CONFIG_EARLY_PRINTK=y
+          EOF
+          make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
+          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION_NONE|ARCH_SD5116|KERNEL_XZ|DEBUG_LL|DEBUG_LL_UART_8250|DEBUG_UART_PHYS|EARLY_PRINTK)' linux/.config
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)" \
             zImage hisilicon/sd5116-huawei-hg8310.dtb
           ls -lh linux/arch/arm/boot/zImage \
@@ -84,15 +94,14 @@ jobs:
           tag_name: hg8310-ram-boot
           name: HG8310 SD5116 RAM-only boot (no flash write)
           body: |
-            TFTP boot from U-Boot (RAM-only,断电即恢复原厂):
+            HG8310 U-Boot (no `go`/`sf` cmd; env blob @0x80000 gives bootdelay=5):
+            interrupt during bootdelay, then:
             ```
-            setenv serverip 192.168.1.100
-            setenv ipaddr 192.168.1.10
-            tftpboot 0x80008000 zImage
-            tftpboot 0x80F80000 sd5116-huawei-hg8310.dtb
-            tftpboot 0x80F00000 trampoline.bin
-            go 0x80F00000
+            printenv
+            tftpboot 0x80E08000 hg8310-test.uimg
+            bootm 0x80E08000
             ```
+            uImage payload = trampoline + zImage + DTB (hg8310_make_flash.py).
           overwrite_files: true
           files: |
             zImage
