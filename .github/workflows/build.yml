@@ -53,9 +53,13 @@ jobs:
 
       - name: Build boot trampoline
         run: |
-          make -s -C sd5116-linux/tools CROSS_COMPILE=arm-linux-gnueabihf-
-          ls -l sd5116-linux/tools/trampoline.bin
-          cp sd5116-linux/tools/trampoline.bin trampoline.bin
+          # -march=armv7-a has no FPU; gnueabihf defaults to -mfloat-abi=hard
+          arm-linux-gnueabihf-gcc -march=armv7-a -mfloat-abi=soft \
+            -c sd5116-linux/tools/trampoline.S -o trampoline.o
+          arm-linux-gnueabihf-ld -T sd5116-linux/tools/trampoline.lds \
+            trampoline.o -o trampoline.elf
+          arm-linux-gnueabihf-objcopy -O binary trampoline.elf trampoline.bin
+          ls -l trampoline.bin
 
       - name: Add HG8310 DTS and build kernel
         run: |
