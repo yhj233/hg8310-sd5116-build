@@ -1,0 +1,17 @@
+#!/bin/sh
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mdev -s 2>/dev/null
+
+IP=192.168.1.10
+for dev in lan eth0; do
+	if [ -d "/sys/class/net/$dev" ]; then
+		ifconfig "$dev" "$IP" netmask 255.255.255.0 up
+		echo "HG8310 RAM-BOOT: $dev = $IP (TFTP server 192.168.1.100)"
+		break
+	fi
+done
+
+echo "HG8310 RAM-BOOT ready (no flash write)."
+echo "Backup example: dd if=/dev/mtd0 of=/tmp/p0.bin bs=64K; tftp -p -l /tmp/p0.bin -r p0.bin 192.168.1.100"
+exec /bin/sh

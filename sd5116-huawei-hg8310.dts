@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/*
+ * Huawei EchoLife HG8310 GPON ONU (China Unicom CU, 2015)
+ * SD5116 / 31 MB RAM / 16 MB ST M25P128 SPI NOR / 1x GE LAN / HW-BOB-0012
+ * Based on sd5116-fiberhome-an5506-01a.dts by Mario Moura (2026).
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+#include "sd5116.dtsi"
+
+/ {
+	model = "Huawei EchoLife HG8310";
+	compatible = "huawei,hg8310", "hisilicon,sd5116";
+
+	aliases {
+		serial1 = &uart1;
+	};
+
+	chosen {
+		stdout-path = "serial1:115200n8";
+		bootargs = "console=ttyS1,115200 earlycon";
+	};
+
+	/* Vendor bootargs: mem=31M */
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x80000000 0x1f00000>;
+	};
+};
+
+&i2c0 {
+	/* HW-BOB-0012 PON transceiver; SFF-style ID/diagnostics at 0x50/0x51 */
+	status = "okay";
+};
+
+&mdio {
+	status = "okay";
+
+	/* get testself: PHY[1]:OK!, PHY[2..6]:NoCheck */
+	ethphy0: ethernet-phy@1 {
+		reg = <1>;
+	};
+};
+
+&pie {
+	status = "okay";
+};
+
+&sfc {
+	status = "okay";
+
+	/* JEDEC 20 20 18 = ST M25P128, supported by drivers/mtd/spi-nor/micron-st.c */
+	flash@1 {
+		compatible = "jedec,spi-nor";
+		reg = <1>;
+		spi-max-frequency = <25000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "startcode";
+				reg = <0x000000 0x040000>;
+				read-only;
+			};
+
+			partition@40000 {
+				label = "bootA";
+				reg = <0x040000 0x040000>;
+				read-only;
+			};
+
+			partition@80000 {
+				label = "bootB";
+				reg = <0x080000 0x040000>;
+				read-only;
+			};
+
+			partition@c0000 {
+				label = "flashcfg";
+				reg = <0x0c0000 0x040000>;
+			};
+
+			partition@100000 {
+				label = "slave_param";
+				reg = <0x100000 0x040000>;
+			};
+
+			partition@140000 {
+				label = "kernelA";
+				reg = <0x140000 0x200000>;
+			};
+
+			partition@340000 {
+				label = "kernelB";
+				reg = <0x340000 0x200000>;
+			};
+
+			partition@540000 {
+				label = "rootfsA";
+				reg = <0x540000 0x480000>;
+			};
+
+			partition@9c0000 {
+				label = "rootfsB";
+				reg = <0x9c0000 0x480000>;
+			};
+
+			partition@e40000 {
+				label = "file_system";
+				reg = <0xe40000 0x180000>;
+			};
+
+			partition@fc0000 {
+				label = "reserved";
+				reg = <0xfc0000 0x040000>;
+			};
+		};
+	};
+};
+
+&switch {
+	status = "okay";
+
+	ethernet-ports {
+		ethernet-port@8 {
+			reg = <8>;
+			label = "lan";
+			phy-handle = <&ethphy0>;
+			phy-mode = "gmii";
+		};
+	};
+};
+
+&uart1 {
+	status = "okay";
+};

@@ -1,0 +1,97 @@
+name: Build SD5116 HG8310 RAM-only kernel + busybox
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+
+      - name: Install cross toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
+            bc bison flex libssl-dev libelf-dev device-tree-compiler u-boot-tools
+
+      - name: Fetch SD5116 kernel (sd5116 branch) and reference tooling
+        run: |
+          git clone --depth 1 --branch sd5116 https://github.com/MarioMoura/linux.git linux
+          git clone --depth 1 https://github.com/MarioMoura/sd5116-linux.git sd5116-linux
+          echo "KVER=$(cd linux && make kernelversion)" >> "$GITHUB_ENV"
+
+      - name: Build static busybox (with tftp get/put)
+        run: |
+          set -e
+          wget -q https://busybox.net/downloads/busybox-1.38.0.tar.bz2
+          echo "34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2  busybox-1.38.0.tar.bz2" | sha256sum -c -
+          tar xf busybox-1.38.0.tar.bz2
+          cd busybox-1.38.0
+          make CROSS_COMPILE=arm-linux-gnueabihf- defconfig
+          sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
+          sed -i 's/CONFIG_FEATURE_HAVE_RPC=y/# CONFIG_FEATURE_HAVE_RPC is not set/' .config
+          sed -i 's/CONFIG_FEATURE_INETD_RPC=y/# CONFIG_FEATURE_INETD_RPC is not set/' .config
+          for o in TFTP FEATURE_TFTP_GET FEATURE_TFTP_PUT FLASH_ERASEALL FLASHCP FLASH_LOCK FLASH_UNLOCK; do
+            sed -i "s/# CONFIG_$o is not set/CONFIG_$o=y/" .config
+          done
+          yes '' | make CROSS_COMPILE=arm-linux-gnueabihf- oldconfig >/dev/null
+          grep -E '^CONFIG_(STATIC|TFTP|FEATURE_TFTP_GET|FEATURE_TFTP_PUT)=y' .config
+          make CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)"
+          cp busybox "$GITHUB_WORKSPACE/initramfs/busybox"
+          arm-linux-gnueabihf-strip "$GITHUB_WORKSPACE/initramfs/busybox"
+          file "$GITHUB_WORKSPACE/initramfs/busybox"
+
+      - name: Build boot trampoline
+        run: |
+          make -s -C sd5116-linux/tools CROSS_COMPILE=arm-linux-gnueabihf-
+          ls -l sd5116-linux/tools/trampoline.bin
+          cp sd5116-linux/tools/trampoline.bin trampoline.bin
+
+      - name: Add HG8310 DTS and build kernel
+        run: |
+          set -e
+          cp sd5116-huawei-hg8310.dts linux/arch/arm/boot/dts/hisilicon/
+          sed -i '/sd5116-fiberhome-an5506-01a.dtb/a\	sd5116-huawei-hg8310.dtb' \
+            linux/arch/arm/boot/dts/hisilicon/Makefile
+          export ONU_ROOT="$GITHUB_WORKSPACE/hg8310-build"
+          make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- sd5116_defconfig
+          sed -i "s|^CONFIG_INITRAMFS_SOURCE=.*|CONFIG_INITRAMFS_SOURCE=\"${ONU_ROOT}/initramfs/initramfs_list\"|" linux/.config
+          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION_NONE|ARCH_SD5116|KERNEL_XZ)' linux/.config
+          make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)" \
+            zImage hisilicon/sd5116-huawei-hg8310.dtb
+          ls -lh linux/arch/arm/boot/zImage \
+            linux/arch/arm/boot/dts/hisilicon/sd5116-huawei-hg8310.dtb
+          cp linux/arch/arm/boot/zImage zImage
+          cp linux/arch/arm/boot/dts/hisilicon/sd5116-huawei-hg8310.dtb sd5116-huawei-hg8310.dtb
+
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hg8310-ram-boot
+          name: HG8310 SD5116 RAM-only boot (no flash write)
+          body: |
+            TFTP boot from U-Boot (RAM-only,断电即恢复原厂):
+            ```
+            setenv serverip 192.168.1.100
+            setenv ipaddr 192.168.1.10
+            tftpboot 0x80008000 zImage
+            tftpboot 0x80F80000 sd5116-huawei-hg8310.dtb
+            tftpboot 0x80F00000 trampoline.bin
+            go 0x80F00000
+            ```
+          overwrite_files: true
+          files: |
+            zImage
+            sd5116-huawei-hg8310.dtb
+            trampoline.bin
+            initramfs/busybox
