@@ -37,9 +37,20 @@ if [ -x /bin/phy_patch ]; then
 	fi
 fi
 
+# vendor U-Boot re-locks the SPI NOR at every boot ("SFC: protect ON !",
+# SR=0x9c BP=111) -> mtd erase/program would be silently ignored.
+# Unlock via the SFC300 status register before touching flash.
+if [ -x /bin/sfc_tool ]; then
+	/bin/sfc_tool unlock >/dev/null 2>&1
+fi
+
 # persistent data partition: JFFS2 on mtd partition named "data" (mtd7)
-if ! mount -t jffs2 mtd:data /data 2>/dev/null; then
-	busybox flash_eraseall -j /dev/mtd7 2>/dev/null && mount -t jffs2 mtd:data /data 2>/dev/null
+# (first use, or foreign leftovers from the vendor partitions -> format once)
+if ! mount -t jffs2 mtd:data /data 2>/dev/null || [ ! -f /data/.hg8310_data ]; then
+	umount /data 2>/dev/null
+	busybox flash_eraseall -j /dev/mtd7 2>/dev/null
+	mount -t jffs2 mtd:data /data 2>/dev/null
+	touch /data/.hg8310_data 2>/dev/null
 fi
 
 hostname hg8310 2>/dev/null

@@ -69,6 +69,14 @@ jobs:
           arm-linux-gnueabi-strip initramfs/phy_patch
           ls -l initramfs/phy_patch
 
+      - name: Build sfc_tool (userspace SFC300 SPI-NOR writer via /dev/mem)
+        run: |
+          arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -static -O2 \
+            -o sfc_tool tools/sfc_tool.c
+          arm-linux-gnueabi-strip sfc_tool
+          ls -l sfc_tool
+          file sfc_tool
+
       - name: Build self-built rootfs (single squashfs partition)
         run: |
           set -e
@@ -79,6 +87,7 @@ jobs:
           chmod 1777 rootfs/tmp
           cp initramfs/busybox rootfs/bin/busybox
           cp initramfs/phy_patch rootfs/bin/phy_patch
+          cp sfc_tool rootfs/bin/sfc_tool
           # applet symlinks (broad list; a missing applet in busybox is harmless)
           for a in sh ash cat ls cp mv rm ln mkdir mknod chmod chown chgrp mount umount \
                    echo printf grep sed awk dmesg ps kill killall sleep usleep head tail \
@@ -120,14 +129,6 @@ jobs:
             -o kexecldr tools/kexecldr.c
           arm-linux-gnueabi-strip kexecldr
           ls -l trampoline_kexec.bin kexecldr
-
-      - name: Build sfc_tool (userspace SFC300 SPI-NOR writer via /dev/mem)
-        run: |
-          arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -static -O2 \
-            -o sfc_tool tools/sfc_tool.c
-          arm-linux-gnueabi-strip sfc_tool
-          ls -l sfc_tool
-          file sfc_tool
 
       - name: Add HG8310 DTS and build kernel
         run: |
