@@ -118,7 +118,10 @@ jobs:
           CONFIG_NET_DSA=y
           CONFIG_NET_DSA_SD5116=y
           # zImage xz compression to pay for the NET stack within the
-          # kernelA slot budget (gzip->xz saves ~10%)
+          # kernelA slot budget.  KERNEL_GZIP/KERNEL_XZ is a Kconfig choice:
+          # adding KERNEL_XZ=y alone does not switch it, gzip must be
+          # explicitly disabled (v8 build kept gzip, blew the budget by 138KB).
+          # CONFIG_KERNEL_GZIP is not set
           CONFIG_KERNEL_XZ=y
           # buses/devices with no hardware on HG8310
           # CONFIG_PCI is not set
@@ -173,7 +176,7 @@ jobs:
           # CONFIG_MTD_UBI is not set
           EOF
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
-          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION|RD_XZ|ARCH_SD5116|KERNEL_XZ|DEBUG_LL|DEBUG_LL_UART_8250|DEBUG_UART_PHYS|DEBUG_UART_8250_SHIFT|EARLY_PRINTK)' linux/.config
+          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION|RD_XZ|ARCH_SD5116|KERNEL_GZIP|KERNEL_XZ|NET|INET|SD5116_PIE|NET_DSA_SD5116|DEBUG_LL|EARLY_PRINTK)' linux/.config
           grep -E '^(CONFIG_(NET|PCI|USB_SUPPORT|JFFS2_FS|SQUASHFS)=y|# CONFIG_(NET|PCI|USB_SUPPORT|JFFS2_FS|SQUASHFS) is not set)' linux/.config
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)" \
             zImage hisilicon/sd5116-huawei-hg8310.dtb
