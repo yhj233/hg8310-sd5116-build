@@ -81,9 +81,41 @@ jobs:
           # causes misaligned 32-bit LSR read -> alignment fault -> silent WDT reset
           CONFIG_DEBUG_UART_8250_SHIFT=2
           CONFIG_EARLY_PRINTK=y
+          # --- size trim: payload must fit kernelA slot (~2.09 MB) ---
+          # initramfs: xz-compress the embedded cpio (SECOND-level squeeze on
+          # top of zImage xz is small, but saves a few %)
+          CONFIG_INITRAMFS_COMPRESSION_XZ=y
+          CONFIG_RD_XZ=y
+          # filesystems: initramfs-only bring-up, no flash fs needed yet
+          # CONFIG_JFFS2_FS is not set
+          # CONFIG_UBIFS_FS is not set
+          # CONFIG_SQUASHFS is not set
+          # CONFIG_EXT4_FS is not set
+          # CONFIG_EXT2_FS is not set
+          # CONFIG_VFAT_FS is not set
+          # CONFIG_NFS_FS is not set
+          # networking stack: no usable mainline MAC/PHY (pie/switch) on HG8310,
+          # network bring-up is deferred; drop the whole stack for now
+          # CONFIG_NET is not set
+          # buses/devices with no hardware on HG8310
+          # CONFIG_PCI is not set
+          # CONFIG_USB_SUPPORT is not set
+          # CONFIG_ATA is not set
+          # CONFIG_SCSI is not set
+          # CONFIG_SOUND is not set
+          # CONFIG_INPUT is not set
+          # CONFIG_FB is not set
+          # CONFIG_DRM is not set
+          # CONFIG_MMC is not set
+          # debug/trace fat
+          # CONFIG_FTRACE is not set
+          # CONFIG_KPROBES is not set
+          # CONFIG_MAGIC_SYSRQ is not set
+          # CONFIG_PROFILING is not set
           EOF
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
-          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION_NONE|ARCH_SD5116|KERNEL_XZ|DEBUG_LL|DEBUG_LL_UART_8250|DEBUG_UART_PHYS|DEBUG_UART_8250_SHIFT|EARLY_PRINTK)' linux/.config
+          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION|RD_XZ|ARCH_SD5116|KERNEL_XZ|DEBUG_LL|DEBUG_LL_UART_8250|DEBUG_UART_PHYS|DEBUG_UART_8250_SHIFT|EARLY_PRINTK)' linux/.config
+          grep -E '^(CONFIG_(NET|PCI|USB_SUPPORT|JFFS2_FS|SQUASHFS)=y|# CONFIG_(NET|PCI|USB_SUPPORT|JFFS2_FS|SQUASHFS) is not set)' linux/.config
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)" \
             zImage hisilicon/sd5116-huawei-hg8310.dtb
           ls -lh linux/arch/arm/boot/zImage \
@@ -95,6 +127,13 @@ jobs:
           # DTB must ride INSIDE the zImage (CONFIG_ARM_APPENDED_DTB=y in defconfig).
           cat zImage sd5116-huawei-hg8310.dtb > zImage_dtb
           ls -l zImage zImage_dtb
+          # kernelA slot budget: 0x200000 - 0x54(whwh hdr) - 64(uImage hdr) - 400(trampoline)
+          python3 -c "
+          import sys
+          size = len(open('zImage_dtb','rb').read())
+          print('zImage_dtb size: %d bytes, budget 2093532' % size)
+          sys.exit(0 if size <= 2093532 else 1)
+          "
 
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
