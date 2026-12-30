@@ -26,6 +26,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#include <time.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 
@@ -50,6 +51,13 @@
 #define PAGE     256
 
 static volatile uint32_t *sfc;
+
+static uint64_t now_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
 
 static void die(const char *m, int code)
 {
@@ -100,13 +108,15 @@ static int xfer(uint8_t op, int use_addr, uint32_t addr,
 	sfc[R_CFG] = cfg;
 	__sync_synchronize();
 
-	tries = 200000;
-	do {
+	/* busy-spin: OP_DONE is only microseconds away, and usleep() here would
+	 * cost a full timer tick per command (32768 commands per 2 MB!) */
+	tries = 0;
+	for (;;) {
 		uint32_t st = sfc[R_INT_RAW];
 		if (st & 1) { __sync_synchronize(); goto done; }
-		usleep(5);
-	} while (--tries);
-	return -1;
+		if (++tries > 20000000u)
+			return -1;
+	}
 
 done:
 	sfc[R_INT_CLR] = 1;
@@ -130,14 +140,13 @@ static int rdsr(void)
 
 static int wait_wip(unsigned long timeout_ms)
 {
-	unsigned long iters = timeout_ms * 5; /* each loop sleeps ~200us */
-	while (iters--) {
+	uint64_t end = now_ms() + timeout_ms;
+	for (;;) {
 		int sr = rdsr();
 		if (sr < 0) return -1;
 		if (!(sr & 1)) return 0;
-		usleep(200);
+		if (now_ms() > end) return -1;
 	}
-	return -1;
 }
 
 static int wren(void)
@@ -165,8 +174,18 @@ static int erase_sector(uint32_t addr)
 	if (addr & (SECTOR - 1)) die("erase address not 256K aligned", 3);
 	if (wren()) return -1;
 	if (xfer(0xd8, 1, addr, NULL, NULL, 0)) return -1;
-	sleep(1); /* let the erase start before polling */
-	return wait_wip(15000);
+	/* poll with 1 ms gaps (erase takes 1-3 s; a busy spin here would just
+	 * hammer the flash with RDSR) */
+	{
+		uint64_t end = now_ms() + 20000;
+		for (;;) {
+			int sr = rdsr();
+			if (sr < 0) return -1;
+			if (!(sr & 1)) return 0;
+			if (now_ms() > end) return -1;
+			usleep(1000);
+		}
+	}
 }
 
 static int erase_range(uint32_t addr, uint32_t len)
