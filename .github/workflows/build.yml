@@ -23,7 +23,8 @@ jobs:
           sudo apt-get install -y -qq \
             gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
             gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
-            bc bison flex libssl-dev libelf-dev device-tree-compiler u-boot-tools
+            bc bison flex libssl-dev libelf-dev device-tree-compiler u-boot-tools \
+            squashfs-tools
 
       - name: Fetch SD5116 kernel (sd5116 branch) and reference tooling
         run: |
@@ -68,6 +69,33 @@ jobs:
           arm-linux-gnueabi-strip initramfs/phy_patch
           ls -l initramfs/phy_patch
 
+      - name: Build self-built rootfs (single squashfs partition)
+        run: |
+          set -e
+          rm -rf rootfs
+          mkdir -p rootfs/bin rootfs/sbin rootfs/etc rootfs/dev rootfs/proc rootfs/sys \
+                   rootfs/tmp rootfs/run rootfs/root rootfs/data rootfs/var/log \
+                   rootfs/usr/bin rootfs/usr/sbin
+          chmod 1777 rootfs/tmp
+          cp initramfs/busybox rootfs/bin/busybox
+          cp initramfs/phy_patch rootfs/bin/phy_patch
+          # applet symlinks (broad list; a missing applet in busybox is harmless)
+          for a in sh ash cat ls cp mv rm ln mkdir mknod chmod chown chgrp mount umount \
+                   echo printf grep sed awk dmesg ps kill killall sleep usleep head tail \
+                   dd hexdump od find pwd hostname ping wget tftp free devmem setsid \
+                   cttyhack sync true false sha256sum md5sum ifconfig ip route arp netstat \
+                   mdev reboot poweroff halt init switch_root httpd telnetd nc inetd crond \
+                   syslogd logger watchdog flashcp flash_eraseall vi less more env date \
+                   uname cut tr wc sort uniq xargs basename dirname tee yes; do
+            ln -sf busybox rootfs/bin/$a
+          done
+          ln -sf ../bin/busybox rootfs/sbin/init
+          cp -r overlay/etc/. rootfs/etc/
+          chmod +x rootfs/etc/init.d/rcS
+          mksquashfs rootfs rootfs.sqfs -comp xz -all-root -no-xattrs -noappend -b 131072
+          ls -l rootfs.sqfs
+          sha256sum rootfs.sqfs
+
       - name: Build boot trampoline
         run: |
           # -march=armv7-a has no FPU; gnueabihf defaults to -mfloat-abi=hard
@@ -101,7 +129,9 @@ jobs:
             >> linux/arch/arm/boot/dts/hisilicon/Makefile
           export ONU_ROOT="$GITHUB_WORKSPACE"
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- sd5116_defconfig
-          sed -i "s|^CONFIG_INITRAMFS_SOURCE=.*|CONFIG_INITRAMFS_SOURCE=\"${ONU_ROOT}/initramfs/initramfs_list\"|" linux/.config
+          # v8.10: no embedded initramfs - rootfs lives in flash (squashfs single slot)
+          sed -i "s|^CONFIG_INITRAMFS_SOURCE=.*|CONFIG_INITRAMFS_SOURCE=\"\"|" linux/.config
+          grep -q '^CONFIG_INITRAMFS_SOURCE' linux/.config || echo 'CONFIG_INITRAMFS_SOURCE=""' >> linux/.config
           # earlyprintk / DEBUG_LL: console=ttyS1 earlyprintk (earlycon crashes on parse_early_param)
           cat >> linux/.config <<'EOF'
           CONFIG_DEBUG_LL=y
@@ -125,10 +155,13 @@ jobs:
           # top of zImage xz is small, but saves a few %)
           CONFIG_INITRAMFS_COMPRESSION_XZ=y
           CONFIG_RD_XZ=y
-          # filesystems: initramfs-only bring-up, no flash fs needed yet
-          # CONFIG_JFFS2_FS is not set
+          # v8.10: single squashfs rootfs in flash + jffs2 /data (no A/B, no initramfs)
+          CONFIG_BLOCK=y
+          CONFIG_MTD_BLOCK=y
+          CONFIG_SQUASHFS=y
+          CONFIG_SQUASHFS_XZ=y
+          CONFIG_JFFS2_FS=y
           # CONFIG_UBIFS_FS is not set
-          # CONFIG_SQUASHFS is not set
           # CONFIG_EXT4_FS is not set
           # CONFIG_EXT2_FS is not set
           # CONFIG_VFAT_FS is not set
@@ -278,15 +311,13 @@ jobs:
           # DTB must ride INSIDE the zImage (CONFIG_ARM_APPENDED_DTB=y in defconfig).
           cat zImage sd5116-huawei-hg8310.dtb > zImage_dtb
           ls -l zImage zImage_dtb
-          # kernelA slot budget: 0x200000 - 0x54(whwh hdr) - 64(uImage hdr) - 0x400(trampoline)
-          # v8.4: kernelB partition is free (vendor never bootm's it) - spillover
-          # goes raw into 0x340000..0x540000; boot chain sf-reads both ranges and
-          # concatenates at 0x80108000.  Total = 0x1FFF6C + 0x200000 = 4190316.
+          # v8.10 single-slot kernel (no embedded initramfs): payload = trampoline(0x400)
+          # + zImage_dtb must fit kernelA only: 0x200000 - 0x54(whwh) - 64(uImage) = 0x1FFF6C
           python3 -c "
           import sys
           size = len(open('zImage_dtb','rb').read()) + 0x400
-          print('payload size: %d bytes, budget 4190316 (kernelA+kernelB)' % size)
-          sys.exit(0 if size <= 4190316 else 1)
+          print('payload size: %d bytes, single-slot budget 2097004' % size)
+          sys.exit(0 if size <= 0x1FFF6C else 1)
           " || { echo '== over budget: top vmlinux symbols =='; \
                  arm-linux-gnueabihf-nm --size-sort -t d linux/vmlinux 2>/dev/null | tail -40; \
                  arm-linux-gnueabihf-size linux/vmlinux 2>/dev/null; exit 1; }
@@ -295,11 +326,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: hg8310-ram-boot
-          name: HG8310 SD5116 RAM-only boot (no flash write)
+          name: HG8310 SD5116 kernel + self-built rootfs (squashfs)
           body: |
-            HG8310 SD5116 RAM-boot (vendor U-Boot bootm path, payload @0x80008000).
-            zImage_dtb = zImage with appended DTB (bootm extracts payload to
-            0x80008000 and jumps there; trampoline at payload head jumps zImage).
+            HG8310 SD5116 v8.10: single squashfs rootfs in flash (no initramfs, no A/B),
+            kernel in kernelA 2MB slot only.
+            zImage_dtb = zImage with appended DTB (trampoline at payload head jumps zImage).
+            rootfs.sqfs = self-built busybox rootfs (single rootfs partition, /data = jffs2).
           overwrite_files: true
           files: |
             zImage
@@ -310,3 +342,4 @@ jobs:
             trampoline_kexec.bin
             kexecldr
             initramfs/busybox
+            rootfs.sqfs

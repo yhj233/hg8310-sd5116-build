@@ -1,0 +1,58 @@
+#!/bin/sh
+# HG8310 self-built rootfs rcS (single squashfs root + jffs2 /data)
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mount -t tmpfs tmpfs /tmp
+mount -t tmpfs tmpfs /run
+mkdir -p /dev/pts /dev/shm /var/log /var/run
+mount -t devpts devpts /dev/pts 2>/dev/null
+
+# SD5116 vendor WDT: widen to 512s and feed every 30s (CFG 0x14880054, FEED 0x14880070)
+devmem 0x14880054 32 0x0007FC02
+(
+	while true; do
+		devmem 0x14880070 32 0x55AA5A5A
+		devmem 0x14880070 32 0xAA55A5A5
+		sleep 30
+	done
+) &
+
+# SD5116S builtin PHY firmware patch + switch rebind (reverse of vendor hi_bridge)
+if [ -x /bin/phy_patch ]; then
+	patched=0
+	for a in 1 0 2 3 4 5; do
+		if /bin/phy_patch $a; then
+			patched=1
+			echo "HG8310: PHY patch downloaded via PHY addr $a"
+			break
+		fi
+	done
+	if [ "$patched" = "1" ]; then
+		echo 11000000.switch > /sys/bus/platform/drivers/sd5116-switch/unbind 2>/dev/null
+		echo 11000000.switch > /sys/bus/platform/drivers/sd5116-switch/bind 2>/dev/null
+		sleep 1
+	fi
+fi
+
+# persistent data partition: JFFS2 on mtd partition named "data" (mtd7)
+if ! mount -t jffs2 mtd:data /data 2>/dev/null; then
+	busybox flash_eraseall -j /dev/mtd7 2>/dev/null && mount -t jffs2 mtd:data /data 2>/dev/null
+fi
+
+hostname hg8310 2>/dev/null
+ifconfig lo 127.0.0.1 up 2>/dev/null
+
+# LAN: DSA switch port is "lan"; fallback eth0
+if [ -d /sys/class/net/lan ]; then
+	ifconfig lan 192.168.1.10 netmask 255.255.255.0 up
+elif [ -d /sys/class/net/eth0 ]; then
+	ifconfig eth0 192.168.1.10 netmask 255.255.255.0 up
+fi
+
+echo
+echo "=== HG8310 self-built rootfs $(uname -r) ==="
+echo "lan=192.168.1.10  /data: $(mount | grep -c jffs2) jffs2"
+echo

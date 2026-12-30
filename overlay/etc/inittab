@@ -1,0 +1,5 @@
+# HG8310 self-built rootfs inittab (BusyBox init)
+::sysinit:/etc/init.d/rcS
+::respawn:/bin/cttyhack /bin/sh
+::ctrlaltdel:/sbin/reboot
+::shutdown:/bin/umount -a -r
