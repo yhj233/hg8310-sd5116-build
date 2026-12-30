@@ -66,6 +66,20 @@ jobs:
             trampoline.o -o trampoline.elf
           arm-linux-gnueabihf-objcopy -O binary trampoline.elf trampoline.bin
           ls -l trampoline.bin
+          # kexec-path trampoline (vendor-kernel kexec_load handoff):
+          # jumps Image@0x80008000 with r2=DTB@0x80f80000. PHY needs the
+          # vendor phy_patch_5116s.bin download (done by vendor Linux) to
+          # respond on MDIO, so the LAN port only works via kexec for now.
+          arm-linux-gnueabihf-gcc -march=armv7-a -mfloat-abi=soft \
+            -c tools/trampoline_kexec.S -o trampoline_kexec.o
+          arm-linux-gnueabihf-ld -T sd5116-linux/tools/trampoline.lds \
+            trampoline_kexec.o -o trampoline_kexec.elf
+          arm-linux-gnueabihf-objcopy -O binary trampoline_kexec.elf trampoline_kexec.bin
+          # freestanding kexec loader (raw EABI syscalls, no libc)
+          arm-linux-gnueabi-gcc -static -nostdlib -Wl,--build-id=none \
+            -o kexecldr tools/kexecldr.c
+          arm-linux-gnueabi-strip kexecldr
+          ls -l trampoline_kexec.bin kexecldr
 
       - name: Add HG8310 DTS and build kernel
         run: |
@@ -229,9 +243,13 @@ jobs:
           grep -E '^CONFIG_(NET_VENDOR|ETH|PHY|MDIO|DSA)' linux/.config | grep -v 'is not' | head -30
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)" \
             zImage hisilicon/sd5116-huawei-hg8310.dtb
-          ls -lh linux/arch/arm/boot/zImage \
+          # uncompressed Image for the kexec path (vendor-kernel handoff,
+          # loader places it at 0x80008000; not bound by the flash budget)
+          make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- Image
+          ls -lh linux/arch/arm/boot/zImage linux/arch/arm/boot/Image \
             linux/arch/arm/boot/dts/hisilicon/sd5116-huawei-hg8310.dtb
           cp linux/arch/arm/boot/zImage zImage
+          cp linux/arch/arm/boot/Image Image
           cp linux/arch/arm/boot/dts/hisilicon/sd5116-huawei-hg8310.dtb sd5116-huawei-hg8310.dtb
           # HG8310 vendor U-Boot always extracts payload to 0x80008000; the 9.5 MB
           # decompressed Image would overwrite any externally-placed DTB, so the
@@ -264,6 +282,9 @@ jobs:
           files: |
             zImage
             zImage_dtb
+            Image
             sd5116-huawei-hg8310.dtb
             trampoline.bin
+            trampoline_kexec.bin
+            kexecldr
             initramfs/busybox
