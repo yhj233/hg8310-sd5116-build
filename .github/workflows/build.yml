@@ -143,6 +143,16 @@ jobs:
           CONFIG_SD5116_PIE=y
           CONFIG_NET_DSA=y
           CONFIG_NET_DSA_SD5116=y
+          # v8.8: MDIO bus driver was MISSING (root cause of "PHY still reads 0")
+          # - without mdio-sd5116 the &mdio node is unclaimed, ethphy0 never
+          #   exists, and every raw /dev/mem MDIO transaction fails with
+          #   STATUS bit3/bit4 (no PHY ACK on an unconfigured engine).
+          #   MarioMoura cold state proves the engine works once driven by
+          #   this driver (RDATA=0x796D PHY ID2).
+          CONFIG_MDIO_SD5116=y
+          CONFIG_OF_MDIO=y
+          CONFIG_PHYLIB=y
+          CONFIG_FIXED_PHY=y
           # zImage xz compression to pay for the NET stack within the
           # kernelA slot budget.  KERNEL_GZIP/KERNEL_XZ is a Kconfig choice:
           # adding KERNEL_XZ=y alone does not switch it, gzip must be

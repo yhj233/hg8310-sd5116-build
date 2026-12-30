@@ -3,9 +3,24 @@ mount -t proc proc /proc 2>/dev/null
 mount -t sysfs sysfs /sys 2>/dev/null
 mdev -s 2>/dev/null
 
+# Vendor WDT defeated (boot84 verified against sd5116_wdt.c register map):
+#   CFG  0x14880054: timeout seconds-1 in bit[18:10]; vendor sets 30s (0x7402).
+#   FEED 0x14880070: write KEY1 0x55aa5a5a then KEY2 0xaa55a5a5.
+# Widen to 512s FIRST (v8.7 lesson: 6-addr phy_patch loop ran ~35s past the
+# stock 30s window and reset mid-download at addr=4), then feed every 30s.
+(
+	devmem 0x14880054 32 0x0007FC02
+	while true; do
+		devmem 0x14880070 32 0x55AA5A5A
+		devmem 0x14880070 32 0xAA55A5A5
+		sleep 30
+	done
+) &
+
 # SD5116S 内置 PHY patch 下载 (逆向自 vendor hi_bridge.ko, 见 phy_patch.c)。
-# 冷启动直跳内核时 PHY 无固件, MDIO 读恒 0 -> DSA lan 口 phylink -EINVAL。
-# patch 下载后重新 bind switch 驱动, lan 口即可 attach。
+# 冷启动直跳内核时 PHY 无固件; patch 下载后重新 bind switch 驱动, lan 口即可
+# attach。v8.8: mdio-sd5116 驱动已在内核内初始化 MDIO 引擎, 裸写窗口在
+# unbind/bind 之前, 总线无竞争。
 if [ -x /bin/phy_patch ]; then
 	patched=0
 	for a in 1 0 2 3 4 5; do
@@ -33,19 +48,5 @@ done
 
 echo "HG8310 RAM-BOOT ready (no flash write)."
 echo "Backup example: dd if=/dev/mtd0 of=/tmp/p0.bin bs=64K; tftp -p -l /tmp/p0.bin -r p0.bin 192.168.1.100"
-
-# Vendor WDT defeated (boot84 verified against sd5116_wdt.c register map):
-#   CFG  0x14880054: timeout seconds-1 in bit[18:10]; vendor sets 30s (0x7402).
-#   FEED 0x14880070: write KEY1 0x55aa5a5a then KEY2 0xaa55a5a5.
-# Widen timeout to 512s, then feed every 30s.  The watchdog cannot be
-# stopped ("no known way"), but 512s + periodic feed == immortal.
-(
-	while true; do
-		devmem 0x14880054 32 0x0007FC02
-		devmem 0x14880070 32 0x55AA5A5A
-		devmem 0x14880070 32 0xAA55A5A5
-		sleep 30
-	done
-) &
 
 exec /bin/sh
