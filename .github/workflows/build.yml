@@ -121,6 +121,14 @@ jobs:
           arm-linux-gnueabi-strip kexecldr
           ls -l trampoline_kexec.bin kexecldr
 
+      - name: Build sfc_tool (userspace SFC300 SPI-NOR writer via /dev/mem)
+        run: |
+          arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -static -O2 \
+            -o sfc_tool tools/sfc_tool.c
+          arm-linux-gnueabi-strip sfc_tool
+          ls -l sfc_tool
+          file sfc_tool
+
       - name: Add HG8310 DTS and build kernel
         run: |
           set -e
@@ -343,3 +351,4 @@ jobs:
             kexecldr
             initramfs/busybox
             rootfs.sqfs
+            sfc_tool

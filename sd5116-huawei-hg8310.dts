@@ -23,7 +23,8 @@
 
 	chosen {
 		stdout-path = "serial1:115200n8";
-		bootargs = "console=ttyS1,115200 earlyprintk";
+		/* v8.10: single squashfs rootfs in flash (mtd6) */
+		bootargs = "console=ttyS1,115200 earlyprintk root=/dev/mtdblock6 rootfstype=squashfs rootwait";
 	};
 
 	/* Vendor bootargs: mem=31M */
@@ -60,6 +61,18 @@
 		reg = <1>;
 		spi-max-frequency = <25000000>;
 
+		/*
+		 * v8.10 flash layout (single rootfs, no A/B, big /data):
+		 *   0x000000 startcode   256K  vendor startcode (RO, never touch)
+		 *   0x040000 bootA       256K  U-Boot (env offset patched -> 0xFC0000)
+		 *   0x080000 bootB       256K  identical U-Boot copy (startcode boots B first)
+		 *   0x0c0000 flashcfg    256K  vendor cfg
+		 *   0x100000 slave_param 256K  vendor params
+		 *   0x140000 kernelA       2M  whwh + uImage(trampoline+zImage_dtb)
+		 *   0x340000 rootfs      2.5M squashfs (xz), mounted ro
+		 *   0x5c0000 data         10M jffs2, rw
+		 *   0xfc0000 reserved    256K  U-Boot env (patched offset)
+		 */
 		partitions {
 			compatible = "fixed-partitions";
 			#address-cells = <1>;
@@ -74,13 +87,11 @@
 			partition@40000 {
 				label = "bootA";
 				reg = <0x040000 0x040000>;
-				read-only;
 			};
 
 			partition@80000 {
 				label = "bootB";
 				reg = <0x080000 0x040000>;
-				read-only;
 			};
 
 			partition@c0000 {
@@ -99,23 +110,13 @@
 			};
 
 			partition@340000 {
-				label = "kernelB";
-				reg = <0x340000 0x200000>;
+				label = "rootfs";
+				reg = <0x340000 0x280000>;
 			};
 
-			partition@540000 {
-				label = "rootfsA";
-				reg = <0x540000 0x480000>;
-			};
-
-			partition@9c0000 {
-				label = "rootfsB";
-				reg = <0x9c0000 0x480000>;
-			};
-
-			partition@e40000 {
-				label = "file_system";
-				reg = <0xe40000 0x180000>;
+			partition@5c0000 {
+				label = "data";
+				reg = <0x5c0000 0xa00000>;
 			};
 
 			partition@fc0000 {
