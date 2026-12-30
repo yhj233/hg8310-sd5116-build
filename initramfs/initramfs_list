@@ -63,4 +63,3 @@ slink /sbin/reboot ../bin/busybox 0777 0 0
 slink /sbin/halt ../bin/busybox 0777 0 0
 
 file /init ${ONU_ROOT}/initramfs/init 0755 0 0
-file /wdt_keep ${ONU_ROOT}/initramfs/wdt_keep 0755 0 0

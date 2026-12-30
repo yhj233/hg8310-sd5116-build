@@ -53,12 +53,8 @@ jobs:
           cp busybox "$GITHUB_WORKSPACE/initramfs/busybox"
           arm-linux-gnueabi-strip "$GITHUB_WORKSPACE/initramfs/busybox"
           file "$GITHUB_WORKSPACE/initramfs/busybox"
-          # wdt_keep: boot83 proved UART RX activity resets the vendor 27.4s
-          # timer; loop TX->RX via TIOCM_LOOP and TX a NUL every 2s.
-          arm-linux-gnueabi-gcc -static -O2 -Wall \
-            -o "$GITHUB_WORKSPACE/initramfs/wdt_keep" tools/wdt_keep.c
-          arm-linux-gnueabi-strip "$GITHUB_WORKSPACE/initramfs/wdt_keep"
-          file "$GITHUB_WORKSPACE/initramfs/wdt_keep"
+          # WDT defeated in initramfs/init with busybox devmem (boot84:
+          # CFG 0x14880054 timeout bit[18:10], FEED 0x14880070 KEY1+KEY2).
 
       - name: Build boot trampoline
         run: |
@@ -111,9 +107,19 @@ jobs:
           # CONFIG_EXT2_FS is not set
           # CONFIG_VFAT_FS is not set
           # CONFIG_NFS_FS is not set
-          # networking stack: no usable mainline MAC/PHY (pie/switch) on HG8310,
-          # network bring-up is deferred; drop the whole stack for now
-          # CONFIG_NET is not set
+          # networking: mainline drivers exist and are complete on this tree
+          # (drivers/net/ethernet/hisilicon/sd5116-pie.c + drivers/net/dsa/sd5116.c),
+          # DTS nodes pie@10a70000 / switch@11000000 ready; enable the stack.
+          CONFIG_NET=y
+          CONFIG_INET=y
+          CONFIG_ETHERNET=y
+          CONFIG_NET_VENDOR_HISILICON=y
+          CONFIG_SD5116_PIE=y
+          CONFIG_NET_DSA=y
+          CONFIG_NET_DSA_SD5116=y
+          # zImage xz compression to pay for the NET stack within the
+          # kernelA slot budget (gzip->xz saves ~10%)
+          CONFIG_KERNEL_XZ=y
           # buses/devices with no hardware on HG8310
           # CONFIG_PCI is not set
           # CONFIG_USB_SUPPORT is not set

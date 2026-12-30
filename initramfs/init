@@ -15,9 +15,18 @@ done
 echo "HG8310 RAM-BOOT ready (no flash write)."
 echo "Backup example: dd if=/dev/mtd0 of=/tmp/p0.bin bs=64K; tftp -p -l /tmp/p0.bin -r p0.bin 192.168.1.100"
 
-# Auto RX-keepalive: boot83 proved UART RX activity resets the vendor
-# 27.4s reset timer.  wdt_keep loops TX->RX internally and emits a NUL
-# every 2s so the box survives with zero external input.
-/wdt_keep &
+# Vendor WDT defeated (boot84 verified against sd5116_wdt.c register map):
+#   CFG  0x14880054: timeout seconds-1 in bit[18:10]; vendor sets 30s (0x7402).
+#   FEED 0x14880070: write KEY1 0x55aa5a5a then KEY2 0xaa55a5a5.
+# Widen timeout to 512s, then feed every 30s.  The watchdog cannot be
+# stopped ("no known way"), but 512s + periodic feed == immortal.
+(
+	while true; do
+		devmem 0x14880054 32 0x0007FC02
+		devmem 0x14880070 32 0x55AA5A5A
+		devmem 0x14880070 32 0xAA55A5A5
+		sleep 30
+	done
+) &
 
 exec /bin/sh
