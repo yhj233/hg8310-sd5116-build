@@ -95,7 +95,8 @@ jobs:
                    cttyhack sync true false sha256sum md5sum ifconfig ip route arp netstat \
                    mdev reboot poweroff halt init switch_root httpd telnetd nc inetd crond \
                    syslogd logger watchdog flashcp flash_eraseall vi less more env date \
-                   uname cut tr wc sort uniq xargs basename dirname tee yes; do
+                   uname cut tr wc sort uniq xargs basename dirname tee yes \
+                   touch df stat rmdir mktemp mountpoint fsync; do
             ln -sf busybox rootfs/bin/$a
           done
           ln -sf ../bin/busybox rootfs/sbin/init

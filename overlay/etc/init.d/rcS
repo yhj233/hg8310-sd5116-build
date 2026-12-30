@@ -50,7 +50,7 @@ if ! mount -t jffs2 mtd:data /data 2>/dev/null || [ ! -f /data/.hg8310_data ]; t
 	umount /data 2>/dev/null
 	busybox flash_eraseall -j /dev/mtd7 2>/dev/null
 	mount -t jffs2 mtd:data /data 2>/dev/null
-	touch /data/.hg8310_data 2>/dev/null
+	: > /data/.hg8310_data 2>/dev/null
 fi
 
 hostname hg8310 2>/dev/null
