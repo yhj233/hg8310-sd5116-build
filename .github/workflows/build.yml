@@ -246,7 +246,8 @@ jobs:
           # CONFIG_POWER_SUPPLY is not set
           # CONFIG_PPS is not set
           # CONFIG_MD is not set
-          # CONFIG_UNIX98_PTYS is not set
+          # v8.13: telnetd needs /dev/ptmx + devpts -> Unix98 PTYs MUST be on
+          CONFIG_UNIX98_PTYS=y
           # CONFIG_BINFMT_MISC is not set
           # CONFIG_SLUB_DEBUG is not set
           # CONFIG_HIGHMEM is not set
