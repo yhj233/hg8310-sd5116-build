@@ -1,19 +1,10 @@
 /*
- * Trampoline v5 (boot71+): v4 + VFP access probe/enable.
+ * Trampoline v6 (boot76+): v5.3 minus the fatal FPSID probe.
  *
- * boot71: CONFIG_VFP=y active but kernel prints "VFP support v0.3: not
- * present" and armhf busybox /init dies SIGILL (0x4). FPSID (MRC p10)
- * reads 0 -> CP10/CP11 coprocessor access is blocked somewhere in the
- * vendor boot chain (CPACR disabled, or TrustZone NSACR).
- *
- * Probe sequence with UART markers so a trap pinpoints itself:
- *   'V'  -> print CPACR (c1,c0,2)
- *   'C'  -> after CPACR |= 0x00F00000 (CP10/CP11 full access)
- *   FPSID read (MRC p10,7,c0) printed in hex
- *   'N'  -> print NSACR (c1,c1,2). In NS world this read traps: if the
- *           log stops after 'N', we are in Non-Secure and cannot fix
- *           CP10/CP11 from this privilege -> need SMC/monitor path.
- *   NSACR |= 0xF000 (CP10/CP11 NS access enable)
+ * boot75 verdict: CPACR readback unchanged after write (0xC0000000) ->
+ * CPACR/NSACR writes silently dropped, SoC-level VFP lock. Keep the
+ * harmless write attempts + markers, remove ALL p10 coprocessor access.
+ * Userspace fix: busybox rebuilt as armel soft-float (zero VFP instrs).
  *
  * v4 changelog: full boot shim for U-Boot "go"; disables WDTs at
  * 0x10104000/0x10105000, flushes caches/MMU, sets r0/r1/r2, jumps kernel.
@@ -57,16 +48,15 @@ _start:
 	mov	r1, #' '
 	bl	uart_putc
 
-	/* ---- v5.2: VFP access probe / enable ----
-	 * boot72/73: CPACR=0xC0000000 (vendor chain disables VFP/NEON);
-	 * CPACR |= 0xF00000 + ISB, then MRC p10 still traps -> block is
-	 * below CPACR: NSACR (TrustZone NS world, CP10/CP11 denied).
-	 * New order: NSACR read/write FIRST, then CPACR, then FPSID.
-	 * Death-point semantics:
-	 *   dies after 'N' (no hex)  -> NSACR read trapped  = NS world, need SMC
-	 *   hex + ' ' then dies      -> NSACR write trapped = NS world
-	 *   'C' printed then dies    -> FPSID still trapped = deeper problem
-	 *   FPSID hex printed        -> VFP accessible, kernel init will work  */
+	/* ---- v6: VFP is dead on SD5116 ----
+	 * boot72-75 evidence chain:
+	 *   CPACR init 0xC0000000, write |= 0xF00000 -> readback UNCHANGED
+	 *   NSACR read ok (secure world, 0x0000C000), write ignored too
+	 *   MRC p10 (FPSID) traps regardless -> undefined -> vendor vec -> reset
+	 * Conclusion: CPACR/NSACR writes are silently dropped at SoC level;
+	 * VFP is unusable. Userspace is now soft-float (armel busybox), so
+	 * the kernel (CONFIG_VFP=y prints "not present" and moves on) and
+	 * /init never touch p10. Keep harmless write attempts, NO p10 access. */
 	mov	r1, #'V'
 	bl	uart_putc
 	mrc	p15, 0, r5, c1, c0, 2	@ read CPACR
@@ -74,42 +64,26 @@ _start:
 	mov	r1, #' '
 	bl	uart_putc
 
+	ldr	r6, =0x00F00000		@ CP10 + CP11 full access bits
+	orr	r5, r5, r6
+	mcr	p15, 0, r5, c1, c0, 2	@ write CPACR (may be silently dropped)
+	dsb
+	mov	r0, #0
+	mcr	p15, 0, r0, c7, c5, 4	@ ISB
+
 	mov	r1, #'N'
 	bl	uart_putc
-	mrc	p15, 0, r5, c1, c1, 2	@ read NSACR (secure-only; traps if NS)
+	mrc	p15, 0, r5, c1, c1, 2	@ read NSACR (ok in secure world)
 	bl	print_hex
 	mov	r1, #' '
 	bl	uart_putc
 
-	orr	r5, r5, #0xF000		@ CP10(13:12) + CP11(15:14) NS access
-	mcr	p15, 0, r5, c1, c1, 2	@ write NSACR
+	orr	r5, r5, #0xF000		@ CP10/CP11 NS access
+	mcr	p15, 0, r5, c1, c1, 2	@ write NSACR (may be silently dropped)
 	dsb
 	mov	r0, #0
 	mcr	p15, 0, r0, c7, c5, 4	@ ISB
 
-	ldr	r6, =0x00F00000		@ CP10 + CP11 full access bits
-	mrc	p15, 0, r5, c1, c0, 2	@ re-read CPACR
-	orr	r5, r5, r6
-	mcr	p15, 0, r5, c1, c0, 2	@ write CPACR
-	dsb
-	mov	r0, #0
-	mcr	p15, 0, r0, c7, c5, 4	@ ISB
-
-	/* v5.3: read back CPACR - boot74 died on MRC p10 even with
-	 * CPACR+NSACR both written; if readback is 0xC0F00000 the write
-	 * took effect and p10 is blocked at SoC level; if still
-	 * 0xC0000000 the write silently did not stick. */
-	mov	r1, #'P'
-	bl	uart_putc
-	mrc	p15, 0, r5, c1, c0, 2	@ read back CPACR
-	bl	print_hex
-	mov	r1, #' '
-	bl	uart_putc
-
-	mov	r1, #'C'
-	bl	uart_putc
-	mrc	p10, 7, r5, c0, c0, 0	@ read FPSID (VMRS-style, p10)
-	bl	print_hex
 	mov	r1, #' '
 	bl	uart_putc
 
