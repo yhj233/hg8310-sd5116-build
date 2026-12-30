@@ -95,6 +95,17 @@ _start:
 	mov	r0, #0
 	mcr	p15, 0, r0, c7, c5, 4	@ ISB
 
+	/* v5.3: read back CPACR - boot74 died on MRC p10 even with
+	 * CPACR+NSACR both written; if readback is 0xC0F00000 the write
+	 * took effect and p10 is blocked at SoC level; if still
+	 * 0xC0000000 the write silently did not stick. */
+	mov	r1, #'P'
+	bl	uart_putc
+	mrc	p15, 0, r5, c1, c0, 2	@ read back CPACR
+	bl	print_hex
+	mov	r1, #' '
+	bl	uart_putc
+
 	mov	r1, #'C'
 	bl	uart_putc
 	mrc	p10, 7, r5, c0, c0, 0	@ read FPSID (VMRS-style, p10)
