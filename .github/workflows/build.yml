@@ -56,6 +56,18 @@ jobs:
           # WDT defeated in initramfs/init with busybox devmem (boot84:
           # CFG 0x14880054 timeout bit[18:10], FEED 0x14880070 KEY1+KEY2).
 
+      - name: Build phy_patch (SD5116S builtin PHY firmware downloader)
+        run: |
+          set -e
+          # Reverse-engineered from vendor hi_bridge.ko (do_phy_patch@0x5F5C,
+          # write_phy_exreg@0x2DCC, inner_mdio_write@0x2BD0): MDIO reg0x1E=addr,
+          # reg0x1D=data, CMD@0x14600004, trigger 0x37F8<-1.  Static armel
+          # soft-float, zero VFP (CPACR is SoC-locked on SD5116).
+          arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -static -O2 \
+            -o initramfs/phy_patch initramfs/phy_patch.c
+          arm-linux-gnueabi-strip initramfs/phy_patch
+          ls -l initramfs/phy_patch
+
       - name: Build boot trampoline
         run: |
           # -march=armv7-a has no FPU; gnueabihf defaults to -mfloat-abi=hard

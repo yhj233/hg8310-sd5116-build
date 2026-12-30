@@ -3,6 +3,25 @@ mount -t proc proc /proc 2>/dev/null
 mount -t sysfs sysfs /sys 2>/dev/null
 mdev -s 2>/dev/null
 
+# SD5116S 内置 PHY patch 下载 (逆向自 vendor hi_bridge.ko, 见 phy_patch.c)。
+# 冷启动直跳内核时 PHY 无固件, MDIO 读恒 0 -> DSA lan 口 phylink -EINVAL。
+# patch 下载后重新 bind switch 驱动, lan 口即可 attach。
+if [ -x /bin/phy_patch ]; then
+	patched=0
+	for a in 1 0 2 3 4 5; do
+		if /bin/phy_patch $a; then
+			patched=1
+			echo "HG8310 RAM-BOOT: PHY patch downloaded via PHY addr $a"
+			break
+		fi
+	done
+	if [ "$patched" = "1" ]; then
+		echo 11000000.switch > /sys/bus/platform/drivers/sd5116-switch/unbind 2>/dev/null
+		echo 11000000.switch > /sys/bus/platform/drivers/sd5116-switch/bind 2>/dev/null
+		sleep 1
+	fi
+fi
+
 IP=192.168.1.10
 for dev in lan eth0; do
 	if [ -d "/sys/class/net/$dev" ]; then
