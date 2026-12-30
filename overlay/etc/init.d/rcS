@@ -63,7 +63,12 @@ elif [ -d /sys/class/net/eth0 ]; then
 	ifconfig eth0 192.168.1.10 netmask 255.255.255.0 up
 fi
 
+# telnet server: root shell on LAN 192.168.1.10:23 (lab device, no password)
+if [ -x /bin/telnetd ]; then
+	telnetd -l /bin/sh 2>/dev/null
+fi
+
 echo
 echo "=== HG8310 self-built rootfs $(uname -r) ==="
-echo "lan=192.168.1.10  /data: $(mount | grep -c jffs2) jffs2"
+echo "lan=192.168.1.10  telnet=192.168.1.10:23  /data: $(mount | grep -c jffs2) jffs2"
 echo

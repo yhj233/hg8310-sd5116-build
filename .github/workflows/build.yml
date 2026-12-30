@@ -45,11 +45,11 @@ jobs:
           sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
           sed -i 's/CONFIG_FEATURE_HAVE_RPC=y/# CONFIG_FEATURE_HAVE_RPC is not set/' .config
           sed -i 's/CONFIG_FEATURE_INETD_RPC=y/# CONFIG_FEATURE_INETD_RPC is not set/' .config
-          for o in TFTP FEATURE_TFTP_GET FEATURE_TFTP_PUT FLASH_ERASEALL FLASHCP FLASH_LOCK FLASH_UNLOCK; do
+          for o in TFTP FEATURE_TFTP_GET FEATURE_TFTP_PUT FLASH_ERASEALL FLASHCP FLASH_LOCK FLASH_UNLOCK TELNETD FEATURE_TELNETD_STANDALONE TELNET; do
             sed -i "s/# CONFIG_$o is not set/CONFIG_$o=y/" .config
           done
           yes '' | make CROSS_COMPILE=arm-linux-gnueabi- oldconfig >/dev/null
-          grep -E '^CONFIG_(STATIC|TFTP|FEATURE_TFTP_GET|FEATURE_TFTP_PUT)=y' .config
+          grep -E '^CONFIG_(STATIC|TFTP|FEATURE_TFTP_GET|FEATURE_TFTP_PUT|TELNETD|FEATURE_TELNETD_STANDALONE|TELNET)=y' .config
           make CROSS_COMPILE=arm-linux-gnueabi- -j"$(nproc)"
           cp busybox "$GITHUB_WORKSPACE/initramfs/busybox"
           arm-linux-gnueabi-strip "$GITHUB_WORKSPACE/initramfs/busybox"
