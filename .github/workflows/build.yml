@@ -112,6 +112,42 @@ jobs:
           # CONFIG_KPROBES is not set
           # CONFIG_MAGIC_SYSRQ is not set
           # CONFIG_PROFILING is not set
+          # --- second knife: still over budget (was 2.23MB, need <=2.09MB) ---
+          CONFIG_CC_OPTIMIZE_FOR_SIZE=y
+          # MODULES=n drops every =m driver from sd5116_defconfig wholesale
+          # CONFIG_MODULES is not set
+          # CONFIG_KALLSYMS is not set
+          # CONFIG_SMP is not set          # SD5116 = single-core A9
+          # CONFIG_PM is not set
+          # CONFIG_SUSPEND is not set
+          # CONFIG_CPU_FREQ is not set
+          # CONFIG_CPU_IDLE is not set
+          # CONFIG_CRYPTO is not set
+          # CONFIG_SECURITY is not set
+          # CONFIG_AUDIT is not set
+          # CONFIG_CGROUPS is not set
+          # CONFIG_EFI is not set
+          # CONFIG_HID_SUPPORT is not set
+          # CONFIG_HID is not set
+          # CONFIG_NEW_LEDS is not set
+          # CONFIG_LEDS_CLASS is not set
+          # CONFIG_I2C is not set
+          # CONFIG_HWMON is not set
+          # CONFIG_THERMAL is not set
+          # CONFIG_WATCHDOG is not set
+          # CONFIG_RTC_CLASS is not set
+          # CONFIG_PWM is not set
+          # CONFIG_REGULATOR is not set
+          # CONFIG_POWER_SUPPLY is not set
+          # CONFIG_PPS is not set
+          # CONFIG_MD is not set
+          # CONFIG_UNIX98_PTYS is not set
+          # CONFIG_BINFMT_MISC is not set
+          # CONFIG_SLUB_DEBUG is not set
+          # CONFIG_HIGHMEM is not set
+          # CONFIG_DMA_CMA is not set
+          # CONFIG_RFKILL is not set
+          # CONFIG_MTD_UBI is not set
           EOF
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
           grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION|RD_XZ|ARCH_SD5116|KERNEL_XZ|DEBUG_LL|DEBUG_LL_UART_8250|DEBUG_UART_PHYS|DEBUG_UART_8250_SHIFT|EARLY_PRINTK)' linux/.config
