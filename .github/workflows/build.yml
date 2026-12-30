@@ -81,6 +81,13 @@ jobs:
           # causes misaligned 32-bit LSR read -> alignment fault -> silent WDT reset
           CONFIG_DEBUG_UART_8250_SHIFT=2
           CONFIG_EARLY_PRINTK=y
+          # boot70: init (busybox armhf static) died on SIGILL exitcode=0x4:
+          # hf ABI emits VFP instructions, defconfig has VFP off -> undefined
+          # instruction -> init killed. Enable VFP (also required for userspace).
+          CONFIG_VFP=y
+          CONFIG_VFPv3=y
+          CONFIG_NEON=y
+          CONFIG_AEABI=y
           # --- size trim: payload must fit kernelA slot (~2.09 MB) ---
           # initramfs: xz-compress the embedded cpio (SECOND-level squeeze on
           # top of zImage xz is small, but saves a few %)
