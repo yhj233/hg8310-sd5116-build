@@ -14,4 +14,10 @@ done
 
 echo "HG8310 RAM-BOOT ready (no flash write)."
 echo "Backup example: dd if=/dev/mtd0 of=/tmp/p0.bin bs=64K; tftp -p -l /tmp/p0.bin -r p0.bin 192.168.1.100"
+
+# Auto RX-keepalive: boot83 proved UART RX activity resets the vendor
+# 27.4s reset timer.  wdt_keep loops TX->RX internally and emits a NUL
+# every 2s so the box survives with zero external input.
+/wdt_keep &
+
 exec /bin/sh
