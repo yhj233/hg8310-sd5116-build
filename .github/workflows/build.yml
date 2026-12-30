@@ -54,8 +54,9 @@ jobs:
       - name: Build boot trampoline
         run: |
           # -march=armv7-a has no FPU; gnueabihf defaults to -mfloat-abi=hard
+          # local copy: v5 adds VFP access probe/enable before jumping to kernel
           arm-linux-gnueabihf-gcc -march=armv7-a -mfloat-abi=soft \
-            -c sd5116-linux/tools/trampoline.S -o trampoline.o
+            -c tools/trampoline.S -o trampoline.o
           arm-linux-gnueabihf-ld -T sd5116-linux/tools/trampoline.lds \
             trampoline.o -o trampoline.elf
           arm-linux-gnueabihf-objcopy -O binary trampoline.elf trampoline.bin
