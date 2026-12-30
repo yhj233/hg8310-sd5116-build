@@ -57,7 +57,16 @@ _start:
 	mov	r1, #' '
 	bl	uart_putc
 
-	/* ---- v5: VFP access probe / enable ---- */
+	/* ---- v5.2: VFP access probe / enable ----
+	 * boot72/73: CPACR=0xC0000000 (vendor chain disables VFP/NEON);
+	 * CPACR |= 0xF00000 + ISB, then MRC p10 still traps -> block is
+	 * below CPACR: NSACR (TrustZone NS world, CP10/CP11 denied).
+	 * New order: NSACR read/write FIRST, then CPACR, then FPSID.
+	 * Death-point semantics:
+	 *   dies after 'N' (no hex)  -> NSACR read trapped  = NS world, need SMC
+	 *   hex + ' ' then dies      -> NSACR write trapped = NS world
+	 *   'C' printed then dies    -> FPSID still trapped = deeper problem
+	 *   FPSID hex printed        -> VFP accessible, kernel init will work  */
 	mov	r1, #'V'
 	bl	uart_putc
 	mrc	p15, 0, r5, c1, c0, 2	@ read CPACR
@@ -65,15 +74,26 @@ _start:
 	mov	r1, #' '
 	bl	uart_putc
 
-	ldr	r6, =0x00F00000	@ CP10 + CP11 full access bits
+	mov	r1, #'N'
+	bl	uart_putc
+	mrc	p15, 0, r5, c1, c1, 2	@ read NSACR (secure-only; traps if NS)
+	bl	print_hex
+	mov	r1, #' '
+	bl	uart_putc
+
+	orr	r5, r5, #0xF000		@ CP10(13:12) + CP11(15:14) NS access
+	mcr	p15, 0, r5, c1, c1, 2	@ write NSACR
+	dsb
+	mov	r0, #0
+	mcr	p15, 0, r0, c7, c5, 4	@ ISB
+
+	ldr	r6, =0x00F00000		@ CP10 + CP11 full access bits
+	mrc	p15, 0, r5, c1, c0, 2	@ re-read CPACR
 	orr	r5, r5, r6
 	mcr	p15, 0, r5, c1, c0, 2	@ write CPACR
 	dsb
 	mov	r0, #0
-	mcr	p15, 0, r0, c7, c5, 4	@ ISB: CPACR change is only guaranteed
-					@ to affect later coprocessor instrs
-					@ after an ISB (boot72: MRC p10 trapped
-					@ right after CPACR write without it)
+	mcr	p15, 0, r0, c7, c5, 4	@ ISB
 
 	mov	r1, #'C'
 	bl	uart_putc
@@ -81,17 +101,6 @@ _start:
 	bl	print_hex
 	mov	r1, #' '
 	bl	uart_putc
-
-	mov	r1, #'N'
-	bl	uart_putc
-	mrc	p15, 0, r5, c1, c1, 2	@ read NSACR (traps if Non-Secure)
-	bl	print_hex
-	mov	r1, #' '
-	bl	uart_putc
-
-	orr	r5, r5, #0xF000	@ CP10(bit13:12) + CP11(bit15:14) NS access
-	mcr	p15, 0, r5, c1, c1, 2	@ write NSACR
-	dsb
 
 	/* Disable L1 caches and MMU */
 	/* Invalidate I-cache */
