@@ -69,6 +69,11 @@ _start:
 	orr	r5, r5, r6
 	mcr	p15, 0, r5, c1, c0, 2	@ write CPACR
 	dsb
+	mov	r0, #0
+	mcr	p15, 0, r0, c7, c5, 4	@ ISB: CPACR change is only guaranteed
+					@ to affect later coprocessor instrs
+					@ after an ISB (boot72: MRC p10 trapped
+					@ right after CPACR write without it)
 
 	mov	r1, #'C'
 	bl	uart_putc
