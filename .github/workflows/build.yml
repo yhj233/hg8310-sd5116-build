@@ -209,6 +209,14 @@ jobs:
           # CONFIG_DECOMPRESS_LZMA is not set
           # CONFIG_DECOMPRESS_LZO is not set
           # CONFIG_DECOMPRESS_LZ4 is not set
+          # initramfs decompressor list: xz only (RD_* default pulls gzip+zstd)
+          # CONFIG_RD_GZIP is not set
+          # CONFIG_RD_ZSTD is not set
+          # CONFIG_RD_LZMA is not set
+          # CONFIG_RD_LZO is not set
+          # CONFIG_RD_LZ4 is not set
+          # CONFIG_BPF is not set
+          # CONFIG_BPF_SYSCALL is not set
           EOF
           # NET=y makes every ethernet vendor menu default =y; keep only
           # HiSilicon (empty menus cost nothing, but be explicit)
@@ -230,12 +238,15 @@ jobs:
           # DTB must ride INSIDE the zImage (CONFIG_ARM_APPENDED_DTB=y in defconfig).
           cat zImage sd5116-huawei-hg8310.dtb > zImage_dtb
           ls -l zImage zImage_dtb
-          # kernelA slot budget: 0x200000 - 0x54(whwh hdr) - 64(uImage hdr) - 400(trampoline)
+          # kernelA slot budget: 0x200000 - 0x54(whwh hdr) - 64(uImage hdr) - 0x400(trampoline)
+          # v8.4: kernelB partition is free (vendor never bootm's it) - spillover
+          # goes raw into 0x340000..0x540000; boot chain sf-reads both ranges and
+          # concatenates at 0x80108000.  Total = 0x1FFF6C + 0x200000 = 4190316.
           python3 -c "
           import sys
-          size = len(open('zImage_dtb','rb').read())
-          print('zImage_dtb size: %d bytes, budget 2093532' % size)
-          sys.exit(0 if size <= 2093532 else 1)
+          size = len(open('zImage_dtb','rb').read()) + 0x400
+          print('payload size: %d bytes, budget 4190316 (kernelA+kernelB)' % size)
+          sys.exit(0 if size <= 4190316 else 1)
           " || { echo '== over budget: top vmlinux symbols =='; \
                  arm-linux-gnueabihf-nm --size-sort -t d linux/vmlinux 2>/dev/null | tail -40; \
                  arm-linux-gnueabihf-size linux/vmlinux 2>/dev/null; exit 1; }
