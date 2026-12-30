@@ -174,10 +174,35 @@ jobs:
           # CONFIG_DMA_CMA is not set
           # CONFIG_RFKILL is not set
           # CONFIG_MTD_UBI is not set
+          # --- network slim: NET=y pulls huge defaults; keep only what
+          #     tftp/ping/wget need + the SD5116 PIE/DSA/MDIO drivers ---
+          # CONFIG_IPV6 is not set
+          # CONFIG_INET_DIAG is not set
+          # CONFIG_UNIX is not set
+          # CONFIG_PACKET is not set
+          # CONFIG_WIRELESS is not set
+          # CONFIG_WLAN is not set
+          # CONFIG_WLAN_VENDOR_ADMTEK is not set
+          # CONFIG_CAN is not set
+          # CONFIG_BT is not set
+          # CONFIG_MAC80211 is not set
+          # CONFIG_NETFILTER is not set
+          # CONFIG_NET_SCHED is not set
+          # CONFIG_NETCONSOLE is not set
+          # CONFIG_NETFLOW_LIMIT is not set
+          # CONFIG_NETWORK_FILESYSTEMS is not set
+          # CONFIG_DNS_RESOLVER is not set
+          # CONFIG_WEXT_CORE is not set
           EOF
+          # NET=y makes every ethernet vendor menu default =y; keep only
+          # HiSilicon (empty menus cost nothing, but be explicit)
+          sed -i -E 's/^CONFIG_NET_VENDOR_([A-Z0-9_]+)=y/# CONFIG_NET_VENDOR_\1 is not set/' linux/.config
+          sed -i 's/^# CONFIG_NET_VENDOR_HISILICON is not set/CONFIG_NET_VENDOR_HISILICON=y/' linux/.config
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
-          grep -E '^CONFIG_(INITRAMFS_SOURCE|INITRAMFS_COMPRESSION|RD_XZ|ARCH_SD5116|KERNEL_GZIP|KERNEL_XZ|NET|INET|SD5116_PIE|NET_DSA_SD5116|DEBUG_LL|EARLY_PRINTK)' linux/.config
-          grep -E '^(CONFIG_(NET|PCI|USB_SUPPORT|JFFS2_FS|SQUASHFS)=y|# CONFIG_(NET|PCI|USB_SUPPORT|JFFS2_FS|SQUASHFS) is not set)' linux/.config
+          echo "== key config status =="
+          grep -E 'CONFIG_(KERNEL_GZIP|KERNEL_XZ|NET=|INET=|NET_DSA=|NET_DSA_SD5116|SD5116_PIE|MDIO_SD5116|IPV6|UNIX|PACKET=)' linux/.config | head -20
+          echo "== remaining ethernet =y =="
+          grep -E '^CONFIG_(NET_VENDOR|ETH|PHY|MDIO|DSA)' linux/.config | grep -v 'is not' | head -30
           make -s -C linux ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j"$(nproc)" \
             zImage hisilicon/sd5116-huawei-hg8310.dtb
           ls -lh linux/arch/arm/boot/zImage \
@@ -195,7 +220,9 @@ jobs:
           size = len(open('zImage_dtb','rb').read())
           print('zImage_dtb size: %d bytes, budget 2093532' % size)
           sys.exit(0 if size <= 2093532 else 1)
-          "
+          " || { echo '== over budget: top vmlinux symbols =='; \
+                 arm-linux-gnueabihf-nm --size-sort -t d linux/vmlinux 2>/dev/null | tail -40; \
+                 arm-linux-gnueabihf-size linux/vmlinux 2>/dev/null; exit 1; }
 
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
