@@ -193,6 +193,22 @@ jobs:
           # CONFIG_NETWORK_FILESYSTEMS is not set
           # CONFIG_DNS_RESOLVER is not set
           # CONFIG_WEXT_CORE is not set
+          # --- v8.3: nm --size-sort on vmlinux showed the real fat ---
+          # printk ring buffer static descriptors: LOG_BUF_SHIFT=17 =>
+          # _printk_rb_static_infos 360KB + descs 49KB of DATA (xz-hostile).
+          # 16KB log buffer is plenty for ram-boot bring-up: -410KB data.
+          CONFIG_LOG_BUF_SHIFT=14
+          # BPF interpreter (~200KB text) pulled in by defaults; unused here
+          # CONFIG_BPF_SYSCALL is not set
+          # CONFIG_CGROUP_BPF is not set
+          # serial-only console: drop VT (/dev/tty0) layer
+          # CONFIG_VT is not set
+          # only xz decompressor needed (RD_XZ / KERNEL_XZ)
+          # CONFIG_DECOMPRESS_GZIP is not set
+          # CONFIG_DECOMPRESS_ZSTD is not set
+          # CONFIG_DECOMPRESS_LZMA is not set
+          # CONFIG_DECOMPRESS_LZO is not set
+          # CONFIG_DECOMPRESS_LZ4 is not set
           EOF
           # NET=y makes every ethernet vendor menu default =y; keep only
           # HiSilicon (empty menus cost nothing, but be explicit)
