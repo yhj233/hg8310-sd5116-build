@@ -2,12 +2,13 @@
 # HG8310 board bring-up (runs before network, START=12):
 #   - unlock SPI NOR (vendor U-Boot relocks it on every boot)
 #   - SD5116S built-in PHY firmware patch + switch rebind
-#   - mount persistent jffs2 /data (partition labelled "data", 4.5MB @0xb40000)
 #   - lab telnet root shell + watchdog feed
+#   (persistent overlay = mtd partition "data", formatted by fstools on first boot)
 #
 # NOTE: OpenWrt runtime differences vs the self-built v8.14 rootfs:
 #   - stock busybox has no devmem/flash_eraseall -> enable both in seed.config
-#   - partition table now: mtd6=rootfs 8M @0x340000, mtd7=data 4.5M @0xb40000
+#   - partition table now: mtd5=kernelA 3M @0x140000, mtd6=rootfs 4M @0x440000,
+#     mtd7=data 7.5M @0x840000 (fstools overlay via fstools_overlay_name=data)
 #   - plain rc.common script (no procd instance needed)
 
 START=12
@@ -39,26 +40,9 @@ start() {
 		fi
 	fi
 
-	# persistent data partition: JFFS2 on the partition labelled "data"
-	# (kernel mtdsplit inserts "rootfs_data" right after mtd6 "rootfs", so the
-	#  "data" partition index is dynamic -> look it up by label, never hardcode)
-	dblk=/dev/mtdblock8
-	ddev=/dev/mtd8
-	for nm in /sys/class/mtd/mtd*/name; do
-		[ -r "$nm" ] || continue
-		lab=$(cat "$nm" 2>/dev/null)
-		if [ "$lab" = "data" ]; then
-			idx=${nm#/sys/class/mtd/mtd}
-			idx=${idx%/name}
-			dblk=/dev/mtdblock$idx
-			ddev=/dev/mtd$idx
-			break
-		fi
-	done
-	if ! mount -t jffs2 "$dblk" /data 2>/dev/null; then
-		mtd erase data >/dev/null 2>&1 || flash_eraseall -j "$ddev" >/dev/null 2>&1
-		mount -t jffs2 "$dblk" /data 2>/dev/null
-	fi
+	# persistent overlay: fstools uses the "data" mtd partition as overlay
+	# (cmdline fstools_overlay_name=data), formats JFFS2 on first boot and
+	# switches /overlay to it -> do NOT mount it manually here.
 
 	# lab telnet root shell (no password, LAN only)
 	if [ -x /usr/sbin/telnetd ]; then

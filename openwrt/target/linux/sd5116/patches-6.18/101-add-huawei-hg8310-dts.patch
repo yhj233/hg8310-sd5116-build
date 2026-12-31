@@ -39,7 +39,7 @@ Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
 +	chosen {
 +		stdout-path = "serial1:115200n8";
 +		/* v8.10: single squashfs rootfs in flash (mtd6) */
-+		bootargs = "console=ttyS1,115200 earlyprintk root=/dev/mtdblock6 rootfstype=squashfs rootwait";
++		bootargs = "console=ttyS1,115200 earlyprintk root=/dev/mtdblock6 rootfstype=squashfs rootwait fstools_overlay_name=data";
 +	};
 +
 +	/* Vendor bootargs: mem=31M */
@@ -77,15 +77,15 @@ Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
 +		spi-max-frequency = <25000000>;
 +
 +		/*
-+		 * v8.10 flash layout (single rootfs, no A/B, big /data):
++		 * OpenWrt flash layout (single rootfs, no A/B):
 +		 *   0x000000 startcode   256K  vendor startcode (RO, never touch)
 +		 *   0x040000 bootA       256K  U-Boot (env offset patched -> 0xFC0000)
 +		 *   0x080000 bootB       256K  identical U-Boot copy (startcode boots B first)
 +		 *   0x0c0000 flashcfg    256K  vendor cfg
 +		 *   0x100000 slave_param 256K  vendor params
-+		 *   0x140000 kernelA       2M  whwh + uImage(trampoline+zImage_dtb)
-+		 *   0x340000 rootfs         8M squashfs (xz), mounted ro (OpenWrt)
-+		 *   0xb40000 data         4.5M jffs2, rw
++		 *   0x140000 kernelA       3M  whwh + uImage(trampoline+zImage_dtb)
++		 *   0x440000 rootfs         4M  squashfs (xz), mounted ro
++		 *   0x840000 data         7.5M  jffs2, OpenWrt overlay (fstools_overlay_name=data)
 +		 *   0xfc0000 reserved    256K  U-Boot env (patched offset)
 +		 */
 +		partitions {
@@ -121,17 +121,17 @@ Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
 +
 +			partition@140000 {
 +				label = "kernelA";
-+				reg = <0x140000 0x200000>;
++				reg = <0x140000 0x300000>;
 +			};
 +
-+			partition@340000 {
++			partition@440000 {
 +				label = "rootfs";
-+				reg = <0x340000 0x800000>;
++				reg = <0x440000 0x400000>;
 +			};
 +
-+			partition@b40000 {
++			partition@840000 {
 +				label = "data";
-+				reg = <0xb40000 0x480000>;
++				reg = <0x840000 0x780000>;
 +			};
 +
 +			partition@fc0000 {
