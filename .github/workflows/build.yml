@@ -77,17 +77,26 @@ jobs:
           ls -l sfc_tool
           file sfc_tool
 
+      - name: Build optic (PON transceiver SFF-8472 reader via /dev/i2c-0)
+        run: |
+          arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -static -O2 \
+            -o optic tools/optic.c -lm
+          arm-linux-gnueabi-strip optic
+          ls -l optic
+          file optic
+
       - name: Build self-built rootfs (single squashfs partition)
         run: |
           set -e
           rm -rf rootfs
           mkdir -p rootfs/bin rootfs/sbin rootfs/etc rootfs/dev rootfs/proc rootfs/sys \
-                   rootfs/tmp rootfs/run rootfs/root rootfs/data rootfs/var/log \
+                   rootfs/tmp rootfs/run rootfs/root rootfs/data rootfs/var/log rootfs/var/run \
                    rootfs/usr/bin rootfs/usr/sbin
           chmod 1777 rootfs/tmp
           cp initramfs/busybox rootfs/bin/busybox
           cp initramfs/phy_patch rootfs/bin/phy_patch
           cp sfc_tool rootfs/bin/sfc_tool
+          cp optic rootfs/bin/optic
           # applet symlinks (broad list; a missing applet in busybox is harmless)
           for a in sh ash cat ls cp mv rm ln mkdir mknod chmod chown chgrp mount umount \
                    echo printf grep sed awk dmesg ps kill killall sleep usleep head tail \
@@ -96,7 +105,7 @@ jobs:
                    mdev reboot poweroff halt init switch_root httpd telnetd nc inetd crond \
                    syslogd logger watchdog flashcp flash_eraseall vi less more env date \
                    uname cut tr wc sort uniq xargs basename dirname tee yes \
-                   touch df stat rmdir mktemp mountpoint fsync; do
+                   touch df stat rmdir mktemp mountpoint fsync id tty whoami logname; do
             ln -sf busybox rootfs/bin/$a
           done
           ln -sf ../bin/busybox rootfs/sbin/init
@@ -236,7 +245,10 @@ jobs:
           # CONFIG_HID is not set
           # CONFIG_NEW_LEDS is not set
           # CONFIG_LEDS_CLASS is not set
-          # CONFIG_I2C is not set
+          # v8.14: PON transceiver (SFF-8472 EEPROM/DDM) on DesignWare I2C0
+          CONFIG_I2C=y
+          CONFIG_I2C_CHARDEV=y
+          CONFIG_I2C_DESIGNWARE_PLATFORM=y
           # CONFIG_HWMON is not set
           # CONFIG_THERMAL is not set
           # CONFIG_WATCHDOG is not set
@@ -355,3 +367,4 @@ jobs:
             initramfs/busybox
             rootfs.sqfs
             sfc_tool
+            optic

@@ -7,7 +7,7 @@ mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
 mount -t tmpfs tmpfs /tmp
 mount -t tmpfs tmpfs /run
-mkdir -p /dev/pts /dev/shm /var/log /var/run
+mkdir -p /dev/pts /dev/shm /var/log /var/run 2>/dev/null
 mount -t devpts devpts /dev/pts 2>/dev/null
 
 # SD5116 vendor WDT: widen to 512s and feed every 30s (CFG 0x14880054, FEED 0x14880070)
