@@ -53,10 +53,10 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
  obj-$(CONFIG_COMMON_CLK_HI3798CV200)	+= crg-hi3798cv200.o
 --- a/drivers/net/dsa/Kconfig
 +++ b/drivers/net/dsa/Kconfig
-@@ -154,4 +154,16 @@
- 	  This enables support for the Vitesse VSC7385, VSC7388, VSC7395
- 	  and VSC7398 SparX integrated ethernet switches, connected over
- 	  a CPU-attached address bus and work in memory-mapped I/O mode.
+@@ -165,4 +165,16 @@
+ 	help
+ 	  This enables support for the Motorcomm YT9215 and YT9224 ethernet switch
+ 	  chip.
 +
 +config NET_DSA_SD5116
 +	tristate "HiSilicon SD5116 embedded switch support"
@@ -70,6 +70,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
 +	  standalone network interfaces.
 +
  endmenu
+
 --- a/drivers/net/dsa/Makefile
 +++ b/drivers/net/dsa/Makefile
 @@ -8,6 +8,7 @@
@@ -161,7 +162,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
  obj-$(CONFIG_SPI_SN_F_OSPI)		+= spi-sn-f-ospi.o
 --- a/drivers/watchdog/Kconfig
 +++ b/drivers/watchdog/Kconfig
-@@ -2354,4 +2354,17 @@
+@@ -2349,4 +2349,17 @@
  	  To compile this driver as a module, choose M here: the
  	  module will be called keembay_wdt.
  
@@ -188,26 +189,27 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
 +obj-$(CONFIG_SD5116_WATCHDOG) += sd5116_wdt.o
 --- a/include/net/dsa.h
 +++ b/include/net/dsa.h
-@@ -55,12 +55,14 @@
- #define DSA_TAG_PROTO_LAN937X_VALUE		27
- #define DSA_TAG_PROTO_VSC73XX_8021Q_VALUE	28
- #define DSA_TAG_PROTO_BRCM_LEGACY_FCS_VALUE	29
-+#define DSA_TAG_PROTO_SD5116_8021Q_VALUE	30
+@@ -60,6 +60,7 @@
+ #define DSA_TAG_PROTO_YT921X_VALUE		32
+ #define DSA_TAG_PROTO_YT922X_VALUE		33
+ #define DSA_TAG_PROTO_YT922X_4B_VALUE		34
++#define DSA_TAG_PROTO_SD5116_8021Q_VALUE	35
  
  enum dsa_tag_protocol {
  	DSA_TAG_PROTO_NONE		= DSA_TAG_PROTO_NONE_VALUE,
- 	DSA_TAG_PROTO_BRCM		= DSA_TAG_PROTO_BRCM_VALUE,
- 	DSA_TAG_PROTO_BRCM_LEGACY	= DSA_TAG_PROTO_BRCM_LEGACY_VALUE,
- 	DSA_TAG_PROTO_BRCM_LEGACY_FCS	= DSA_TAG_PROTO_BRCM_LEGACY_FCS_VALUE,
+@@ -97,6 +98,7 @@
+ 	DSA_TAG_PROTO_YT921X		= DSA_TAG_PROTO_YT921X_VALUE,
+ 	DSA_TAG_PROTO_YT922X		= DSA_TAG_PROTO_YT922X_VALUE,
+ 	DSA_TAG_PROTO_YT922X_4B		= DSA_TAG_PROTO_YT922X_4B_VALUE,
 +	DSA_TAG_PROTO_SD5116_8021Q	= DSA_TAG_PROTO_SD5116_8021Q_VALUE,
- 	DSA_TAG_PROTO_BRCM_PREPEND	= DSA_TAG_PROTO_BRCM_PREPEND_VALUE,
- 	DSA_TAG_PROTO_DSA		= DSA_TAG_PROTO_DSA_VALUE,
- 	DSA_TAG_PROTO_EDSA		= DSA_TAG_PROTO_EDSA_VALUE,
+ };
+ 
+ struct dsa_switch;
 --- a/net/dsa/Kconfig
 +++ b/net/dsa/Kconfig
-@@ -190,4 +190,12 @@
+@@ -216,4 +216,12 @@
  	  Say Y or M if you want to enable support for tagging frames for
- 	  Arrow SpeedChips XRS700x switches that use a single byte tag trailer.
+ 	  Motorcomm YT922x switches.
  
 +config NET_DSA_TAG_SD5116_8021Q
 +	tristate "Tag driver for HiSilicon SD5116 switch, using VLAN"
@@ -220,7 +222,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
  endif
 --- a/net/dsa/Makefile
 +++ b/net/dsa/Makefile
-@@ -35,6 +35,7 @@
+@@ -37,6 +37,7 @@
  obj-$(CONFIG_NET_DSA_TAG_RTL4_A) += tag_rtl4_a.o
  obj-$(CONFIG_NET_DSA_TAG_RTL8_4) += tag_rtl8_4.o
  obj-$(CONFIG_NET_DSA_TAG_RZN1_A5PSW) += tag_rzn1_a5psw.o
