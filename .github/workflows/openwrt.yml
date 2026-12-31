@@ -60,6 +60,45 @@ jobs:
           echo "== kernel version =="
           cat target/linux/generic/kernel-6.18
 
+      - name: Auto-fix kernel config (olddefconfig defaults)
+        run: |
+          set -euo pipefail
+          cd openwrt-src
+          exec > >(tee -a /tmp/build.log) 2>&1
+          echo "== [auto-config] build host tools =="
+          make -j"$(nproc)" tools/install V=s 2>&1 | tail -40
+          echo "== [auto-config] prepare kernel (download + patches) =="
+          make -j"$(nproc)" target/linux/prepare V=s 2>&1 | tail -60
+          KDIR=$(ls -d build_dir/target-*/linux-sd5116_generic/linux-6.18.71 | head -1)
+          echo "KDIR=$KDIR"
+          # Rebuild the exact .config.set that Kernel/Configure/Default feeds to the kernel
+          perl scripts/kconfig.pl "+" target/linux/generic/config-6.18 target/linux/sd5116/config-6.18 > /tmp/cfg.target
+          awk '/^(#[[:space:]]+)?CONFIG_KERNEL/{sub("CONFIG_KERNEL_","CONFIG_");print}' .config >> /tmp/cfg.target
+          echo "# CONFIG_KALLSYMS_ALL is not set" >> /tmp/cfg.target
+          echo "CONFIG_KALLSYMS_UNCOMPRESSED=y" >> /tmp/cfg.target
+          perl scripts/package-metadata.pl kconfig tmp/.packageinfo .config 6.18 > /tmp/cfg.override
+          perl scripts/kconfig.pl "m+" "+" /tmp/cfg.target /dev/null /tmp/cfg.override > /tmp/cfg.set
+          cp /tmp/cfg.set "$KDIR/.config"
+          make -C "$KDIR" ARCH=arm olddefconfig
+          python3 - "$KDIR/.config" /tmp/cfg.set "target/linux/sd5116/config-6.18" <<'PY'
+          import sys, re
+          new = open(sys.argv[1]).read().splitlines()
+          old = open(sys.argv[2]).read().splitlines()
+          def key(l):
+              m = re.match(r'(?:# )?(CONFIG_[A-Za-z0-9_]+)', l)
+              return m.group(1) if m else None
+          oldkeys = {key(l) for l in old if key(l)}
+          add = [l for l in new if key(l) and key(l) not in oldkeys]
+          if add:
+              with open(sys.argv[3], "a") as f:
+                  f.write("\n# auto-added by CI olddefconfig to resolve NEW symbols\n")
+                  f.write("\n".join(add) + "\n")
+          print("auto-added symbols:", len(add))
+          for l in add[:200]:
+              print("  ", l)
+          PY
+          echo "== [auto-config] done =="
+
       - name: Build OpenWrt (toolchain + kernel + rootfs)
         run: |
           cd openwrt-src
