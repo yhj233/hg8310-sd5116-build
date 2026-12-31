@@ -1,0 +1,2378 @@
+From: OpenWrt SD5116 port
+Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
+
+---
+--- a/arch/arm/mach-hisi/Kconfig
++++ b/arch/arm/mach-hisi/Kconfig
+@@ -62,6 +62,16 @@
+ 	help
+ 	  Support for Hisilicon SD5203 SoC family
+ 
++config ARCH_SD5116
++	bool "Hisilicon SD5116 family (GPON ONU)"
++	depends on ARCH_MULTI_V7
++	select ARM_GLOBAL_TIMER
++	help
++	  Support for the Hisilicon SD5116 SoC family. The SD5116 is a
++	  single-core Cortex-A9 SoC with an integrated GPON MAC and L2
++	  switch, used in fiber optical network terminals such as the
++	  Huawei HG8310 and FiberHome AN5506.
++
+ endmenu
+ 
+ endif
+--- a/drivers/clk/hisilicon/Kconfig
++++ b/drivers/clk/hisilicon/Kconfig
+@@ -23,6 +23,17 @@
+ 	help
+ 	  Build the clock driver for hi3559a.
+ 
++config COMMON_CLK_SD5116
++	tristate "SD5116 Clock Driver"
++	depends on ARCH_HISI || COMPILE_TEST
++	select MFD_SYSCON
++	default ARCH_SD5116
++	help
++	  Build the clock gate driver for the HiSilicon SD5116 GPON SoC.
++	  The gates live in the system controller and switch the clocks
++	  of on-chip peripherals such as the I2C controller. Say Y or M
++	  if you are building a kernel for an SD5116 based board.
++
+ config COMMON_CLK_HI3660
+ 	bool "Hi3660 Clock Driver"
+ 	depends on ARCH_HISI || COMPILE_TEST
+--- a/drivers/clk/hisilicon/Makefile
++++ b/drivers/clk/hisilicon/Makefile
+@@ -11,6 +11,7 @@
+ obj-$(CONFIG_COMMON_CLK_HI3516CV300)	+= crg-hi3516cv300.o
+ obj-$(CONFIG_COMMON_CLK_HI3519)	+= clk-hi3519.o
+ obj-$(CONFIG_COMMON_CLK_HI3559A)	+= clk-hi3559a.o
++obj-$(CONFIG_COMMON_CLK_SD5116)	+= clk-sd5116.o
+ obj-$(CONFIG_COMMON_CLK_HI3660) += clk-hi3660.o
+ obj-$(CONFIG_COMMON_CLK_HI3670) += clk-hi3670.o
+ obj-$(CONFIG_COMMON_CLK_HI3798CV200)	+= crg-hi3798cv200.o
+--- a/drivers/net/dsa/Kconfig
++++ b/drivers/net/dsa/Kconfig
+@@ -154,4 +154,16 @@
+ 	  This enables support for the Vitesse VSC7385, VSC7388, VSC7395
+ 	  and VSC7398 SparX integrated ethernet switches, connected over
+ 	  a CPU-attached address bus and work in memory-mapped I/O mode.
++
++config NET_DSA_SD5116
++	tristate "HiSilicon SD5116 embedded switch support"
++	depends on OF && (ARCH_SD5116 || COMPILE_TEST)
++	select MFD_SYSCON
++	select NET_DSA_TAG_SD5116_8021Q
++	help
++	  This enables support for the Ethernet switch embedded in the
++	  HiSilicon SD5116 SoC. Its CPU port is connected to the PIE DMA
++	  engine (SD5116_PIE) and its Gigabit Ethernet ports become
++	  standalone network interfaces.
++
+ endmenu
+--- a/drivers/net/dsa/Makefile
++++ b/drivers/net/dsa/Makefile
+@@ -8,6 +8,7 @@
+ obj-$(CONFIG_NET_DSA_MT7530_MMIO) += mt7530-mmio.o
+ obj-$(CONFIG_NET_DSA_MV88E6060) += mv88e6060.o
+ obj-$(CONFIG_NET_DSA_RZN1_A5PSW) += rzn1_a5psw.o
++obj-$(CONFIG_NET_DSA_SD5116) += sd5116.o
+ obj-$(CONFIG_NET_DSA_SMSC_LAN9303) += lan9303-core.o
+ obj-$(CONFIG_NET_DSA_SMSC_LAN9303_I2C) += lan9303_i2c.o
+ obj-$(CONFIG_NET_DSA_SMSC_LAN9303_MDIO) += lan9303_mdio.o
+--- a/drivers/net/ethernet/hisilicon/Kconfig
++++ b/drivers/net/ethernet/hisilicon/Kconfig
+@@ -158,4 +158,15 @@
+ 
+ 	  If you are unsure, say N.
+ 
++config SD5116_PIE
++	tristate "HiSilicon SD5116 PIE Ethernet support"
++	depends on ARCH_SD5116 || COMPILE_TEST
++	depends on HAS_IOMEM
++	help
++	  This enables the Packet Interface Engine (PIE) of the HiSilicon
++	  SD5116 SoC, the DMA engine connecting the CPU to the embedded
++	  switch. The switch itself is handled by the NET_DSA_SD5116 driver.
++
++	  To compile this driver as a module, choose M here.
++
+ endif # NET_VENDOR_HISILICON
+--- a/drivers/net/ethernet/hisilicon/Makefile
++++ b/drivers/net/ethernet/hisilicon/Makefile
+@@ -10,3 +10,4 @@
+ obj-$(CONFIG_HNS3) += hns3/
+ obj-$(CONFIG_HISI_FEMAC) += hisi_femac.o
+ obj-$(CONFIG_HIBMCGE) += hibmcge/
++obj-$(CONFIG_SD5116_PIE) += sd5116-pie.o
+--- a/drivers/net/mdio/Kconfig
++++ b/drivers/net/mdio/Kconfig
+@@ -282,4 +282,13 @@
+ 	  Currently, only 8/16/32 bits registers are supported.
+ 
+ 
++config MDIO_SD5116
++	tristate "HiSilicon SD5116 MDIO bus controller"
++	depends on ARCH_SD5116 || COMPILE_TEST
++	depends on HAS_IOMEM && OF_MDIO
++	help
++	  This enables the MDIO bus controller of the HiSilicon SD5116 SoC,
++	  used to manage the Ethernet PHYs connected to the Gigabit Ethernet
++	  ports of the embedded switch.
++
+ endif
+--- a/drivers/net/mdio/Makefile
++++ b/drivers/net/mdio/Makefile
+@@ -13,6 +13,7 @@
+ obj-$(CONFIG_MDIO_CAVIUM)		+= mdio-cavium.o
+ obj-$(CONFIG_MDIO_GPIO)			+= mdio-gpio.o
+ obj-$(CONFIG_MDIO_HISI_FEMAC)		+= mdio-hisi-femac.o
++obj-$(CONFIG_MDIO_SD5116)		+= mdio-sd5116.o
+ obj-$(CONFIG_MDIO_I2C)			+= mdio-i2c.o
+ obj-$(CONFIG_MDIO_IPQ4019)		+= mdio-ipq4019.o
+ obj-$(CONFIG_MDIO_IPQ8064)		+= mdio-ipq8064.o
+--- a/drivers/spi/Kconfig
++++ b/drivers/spi/Kconfig
+@@ -1038,6 +1038,15 @@
+ 	help
+ 	  SPI driver for SuperH HSPI blocks.
+ 
++config SPI_SD5116_SFC
++	tristate "HiSilicon SD5116 SPI flash controller"
++	depends on ARCH_HISI || COMPILE_TEST
++	depends on HAS_IOMEM && SPI_MEM
++	help
++	  This enables support for the SPI NOR flash controller (SFC300)
++	  in the HiSilicon SD5116 GPON SoC. It supports single-bit
++	  transfers through the controller's command interface.
++
+ config SPI_SIFIVE
+ 	tristate "SiFive SPI controller"
+ 	depends on HAS_IOMEM
+--- a/drivers/spi/Makefile
++++ b/drivers/spi/Makefile
+@@ -136,6 +136,7 @@
+ obj-$(CONFIG_SPI_SH_HSPI)		+= spi-sh-hspi.o
+ obj-$(CONFIG_SPI_SH_MSIOF)		+= spi-sh-msiof.o
+ obj-$(CONFIG_SPI_SH_SCI)		+= spi-sh-sci.o
++obj-$(CONFIG_SPI_SD5116_SFC)	+= spi-sd5116-sfc.o
+ obj-$(CONFIG_SPI_SIFIVE)		+= spi-sifive.o
+ obj-$(CONFIG_SPI_SLAVE_MT27XX)          += spi-slave-mt27xx.o
+ obj-$(CONFIG_SPI_SN_F_OSPI)		+= spi-sn-f-ospi.o
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -2354,4 +2354,17 @@
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called keembay_wdt.
+ 
++config SD5116_WATCHDOG
++	tristate "HiSilicon SD5116 watchdog"
++	depends on ARCH_HISI || COMPILE_TEST
++	depends on OF
++	select MFD_SYSCON
++	select WATCHDOG_CORE
++	help
++	  Watchdog driver for the HiSilicon SD5116 GPON SoC. The watchdog
++	  is started by the boot firmware and cannot be stopped.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called sd5116_wdt.
++
+ endif # WATCHDOG
+--- a/drivers/watchdog/Makefile
++++ b/drivers/watchdog/Makefile
+@@ -243,3 +243,4 @@
+ obj-$(CONFIG_RAVE_SP_WATCHDOG) += rave-sp-wdt.o
+ obj-$(CONFIG_STPMIC1_WATCHDOG) += stpmic1_wdt.o
+ obj-$(CONFIG_SL28CPLD_WATCHDOG) += sl28cpld_wdt.o
++obj-$(CONFIG_SD5116_WATCHDOG) += sd5116_wdt.o
+--- a/include/net/dsa.h
++++ b/include/net/dsa.h
+@@ -55,12 +55,14 @@
+ #define DSA_TAG_PROTO_LAN937X_VALUE		27
+ #define DSA_TAG_PROTO_VSC73XX_8021Q_VALUE	28
+ #define DSA_TAG_PROTO_BRCM_LEGACY_FCS_VALUE	29
++#define DSA_TAG_PROTO_SD5116_8021Q_VALUE	30
+ 
+ enum dsa_tag_protocol {
+ 	DSA_TAG_PROTO_NONE		= DSA_TAG_PROTO_NONE_VALUE,
+ 	DSA_TAG_PROTO_BRCM		= DSA_TAG_PROTO_BRCM_VALUE,
+ 	DSA_TAG_PROTO_BRCM_LEGACY	= DSA_TAG_PROTO_BRCM_LEGACY_VALUE,
+ 	DSA_TAG_PROTO_BRCM_LEGACY_FCS	= DSA_TAG_PROTO_BRCM_LEGACY_FCS_VALUE,
++	DSA_TAG_PROTO_SD5116_8021Q	= DSA_TAG_PROTO_SD5116_8021Q_VALUE,
+ 	DSA_TAG_PROTO_BRCM_PREPEND	= DSA_TAG_PROTO_BRCM_PREPEND_VALUE,
+ 	DSA_TAG_PROTO_DSA		= DSA_TAG_PROTO_DSA_VALUE,
+ 	DSA_TAG_PROTO_EDSA		= DSA_TAG_PROTO_EDSA_VALUE,
+--- a/net/dsa/Kconfig
++++ b/net/dsa/Kconfig
+@@ -190,4 +190,12 @@
+ 	  Say Y or M if you want to enable support for tagging frames for
+ 	  Arrow SpeedChips XRS700x switches that use a single byte tag trailer.
+ 
++config NET_DSA_TAG_SD5116_8021Q
++	tristate "Tag driver for HiSilicon SD5116 switch, using VLAN"
++	help
++	  Say Y or M if you want to enable support for tagging frames for
++	  the switch embedded in the HiSilicon SD5116 SoC. The switch has no
++	  CPU tag, so the user ports are told apart by tag_8021q VLAN
++	  headers.
++
+ endif
+--- a/net/dsa/Makefile
++++ b/net/dsa/Makefile
+@@ -35,6 +35,7 @@
+ obj-$(CONFIG_NET_DSA_TAG_RTL4_A) += tag_rtl4_a.o
+ obj-$(CONFIG_NET_DSA_TAG_RTL8_4) += tag_rtl8_4.o
+ obj-$(CONFIG_NET_DSA_TAG_RZN1_A5PSW) += tag_rzn1_a5psw.o
++obj-$(CONFIG_NET_DSA_TAG_SD5116_8021Q) += tag_sd5116.o
+ obj-$(CONFIG_NET_DSA_TAG_SJA1105) += tag_sja1105.o
+ obj-$(CONFIG_NET_DSA_TAG_TRAILER) += tag_trailer.o
+ obj-$(CONFIG_NET_DSA_TAG_VSC73XX_8021Q) += tag_vsc73xx_8021q.o
+--- /dev/null
++++ b/arch/arm/boot/dts/hisilicon/sd5116.dtsi
+@@ -0,0 +1,201 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
++/*
++ * HiSilicon SD5116 GPON SoC
++ *
++ * Copyright (c) 2026 Mario Moura <mm@mariomoura.com>
++ */
++
++#include <dt-bindings/clock/hisilicon,sd5116-clock.h>
++#include <dt-bindings/interrupt-controller/arm-gic.h>
++
++/ {
++	compatible = "hisilicon,sd5116";
++	interrupt-parent = <&gic>;
++	#address-cells = <1>;
++	#size-cells = <1>;
++
++	cpus {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		cpu@0 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a9";
++			reg = <0>;
++		};
++	};
++
++	apb_clk: clock-100000000 {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <100000000>;
++	};
++
++	/* Cortex-A9 PERIPHCLK, feeds the global and TWD timers */
++	periph_clk: clock-83333333 {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <83333333>;
++	};
++
++	soc {
++		compatible = "simple-bus";
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges;
++
++		gpio@10106000 {
++			compatible = "snps,dw-apb-gpio";
++			reg = <0x10106000 0x1000>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			gpio0: gpio-port@0 {
++				compatible = "snps,dw-apb-gpio-port";
++				reg = <0>;
++				gpio-controller;
++				#gpio-cells = <2>;
++				ngpios = <32>;
++			};
++		};
++
++		uart0: serial@1010e000 {
++			compatible = "snps,dw-apb-uart";
++			reg = <0x1010e000 0x1000>;
++			interrupts = <GIC_SPI 45 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&apb_clk>, <&apb_clk>;
++			clock-names = "baudclk", "apb_pclk";
++			reg-shift = <2>;
++			reg-io-width = <4>;
++			status = "disabled";
++		};
++
++		uart1: serial@1010f000 {
++			compatible = "snps,dw-apb-uart";
++			reg = <0x1010f000 0x1000>;
++			interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&apb_clk>, <&apb_clk>;
++			clock-names = "baudclk", "apb_pclk";
++			reg-shift = <2>;
++			reg-io-width = <4>;
++			status = "disabled";
++		};
++
++		i2c0: i2c@10111000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x10111000 0x1000>;
++			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&clkc SD5116_CLK_I2C>;
++			clock-frequency = <100000>;
++			pinctrl-names = "default";
++			pinctrl-0 = <&i2c0_pins>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		scu@10180000 {
++			compatible = "arm,cortex-a9-scu";
++			reg = <0x10180000 0x100>;
++		};
++
++		gic: interrupt-controller@10181000 {
++			compatible = "arm,cortex-a9-gic";
++			reg = <0x10181000 0x1000>,
++			      <0x10180100 0x100>;
++			#interrupt-cells = <3>;
++			interrupt-controller;
++		};
++
++		timer@10180200 {
++			compatible = "arm,cortex-a9-global-timer";
++			reg = <0x10180200 0x20>;
++			interrupts = <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(1) | IRQ_TYPE_EDGE_RISING)>;
++			clocks = <&periph_clk>;
++		};
++
++		timer@10180600 {
++			compatible = "arm,cortex-a9-twd-timer";
++			reg = <0x10180600 0x20>;
++			interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(1) | IRQ_TYPE_EDGE_RISING)>;
++			clocks = <&periph_clk>;
++		};
++
++		sfc: spi@10a20000 {
++			compatible = "hisilicon,sd5116-sfc";
++			reg = <0x10a20000 0x1000>, <0x1c000000 0x1000000>;
++			reg-names = "control", "memory";
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		pie: ethernet@10a70000 {
++			compatible = "hisilicon,sd5116-pie";
++			reg = <0x10a70000 0x300>;
++			interrupts = <GIC_SPI 87 IRQ_TYPE_LEVEL_HIGH>;
++			status = "disabled";
++		};
++
++		switch: switch@11000000 {
++			compatible = "hisilicon,sd5116-switch";
++			reg = <0x11000000 0x1500000>, <0x14300000 0x300000>;
++			reg-names = "switch", "mac";
++			hisilicon,sysctrl = <&sysctrl>;
++			status = "disabled";
++
++			ethernet-ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				ethernet-port@4 {
++					reg = <4>;
++					ethernet = <&pie>;
++					phy-mode = "internal";
++
++					fixed-link {
++						speed = <1000>;
++						full-duplex;
++					};
++				};
++			};
++		};
++
++		mdio: mdio@14600000 {
++			compatible = "hisilicon,sd5116-mdio";
++			reg = <0x14600000 0x20>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		sysctrl: system-controller@14880000 {
++			compatible = "hisilicon,sd5116-sysctrl", "syscon", "simple-mfd";
++			reg = <0x14880000 0x1000>;
++
++			clkc: clock-controller {
++				compatible = "hisilicon,sd5116-clk";
++				clocks = <&apb_clk>;
++				#clock-cells = <1>;
++			};
++
++			watchdog {
++				compatible = "hisilicon,sd5116-wdt";
++			};
++		};
++
++		pinmux: pinmux@14900200 {
++			compatible = "pinctrl-single";
++			reg = <0x14900200 0x4>;
++			#pinctrl-cells = <2>;
++			pinctrl-single,bit-per-mux;
++			pinctrl-single,register-width = <32>;
++			pinctrl-single,function-mask = <0x1>;
++
++			/* SCL and SDA: 0 selects I2C, 1 GPIO */
++			i2c0_pins: i2c0-pins {
++				pinctrl-single,bits = <0x0 0x0 0x3>;
++			};
++		};
++	};
++};
+--- /dev/null
++++ b/drivers/clk/hisilicon/clk-sd5116.c
+@@ -0,0 +1,123 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HiSilicon SD5116 clock gates
++ *
++ * The gates live in the system controller. Their bits were determined from
++ * the vendor firmware.
++ */
++
++#include <linux/clk-provider.h>
++#include <linux/mfd/syscon.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++
++#include <dt-bindings/clock/hisilicon,sd5116-clock.h>
++
++#define SD5116_CLK_EN		0x2c
++
++struct sd5116_gate {
++	struct clk_hw hw;
++	struct regmap *regmap;
++	u32 mask;
++};
++
++static const struct {
++	const char *name;
++	u32 mask;
++} sd5116_gates[] = {
++	[SD5116_CLK_I2C] = { "i2c", BIT(26) },
++};
++
++#define to_sd5116_gate(_hw) container_of(_hw, struct sd5116_gate, hw)
++
++static int sd5116_gate_enable(struct clk_hw *hw)
++{
++	struct sd5116_gate *gate = to_sd5116_gate(hw);
++
++	return regmap_set_bits(gate->regmap, SD5116_CLK_EN, gate->mask);
++}
++
++static void sd5116_gate_disable(struct clk_hw *hw)
++{
++	struct sd5116_gate *gate = to_sd5116_gate(hw);
++
++	regmap_clear_bits(gate->regmap, SD5116_CLK_EN, gate->mask);
++}
++
++static int sd5116_gate_is_enabled(struct clk_hw *hw)
++{
++	struct sd5116_gate *gate = to_sd5116_gate(hw);
++
++	return regmap_test_bits(gate->regmap, SD5116_CLK_EN, gate->mask);
++}
++
++static const struct clk_ops sd5116_gate_ops = {
++	.enable = sd5116_gate_enable,
++	.disable = sd5116_gate_disable,
++	.is_enabled = sd5116_gate_is_enabled,
++};
++
++static int sd5116_clk_probe(struct platform_device *pdev)
++{
++	static const struct clk_parent_data parent = { .index = 0 };
++	struct device *dev = &pdev->dev;
++	struct clk_hw_onecell_data *data;
++	struct regmap *regmap;
++	int i, ret;
++
++	regmap = syscon_node_to_regmap(dev->parent->of_node);
++	if (IS_ERR(regmap))
++		return dev_err_probe(dev, PTR_ERR(regmap),
++				     "failed to get system controller regmap\n");
++
++	data = devm_kzalloc(dev, struct_size(data, hws, ARRAY_SIZE(sd5116_gates)),
++			    GFP_KERNEL);
++	if (!data)
++		return -ENOMEM;
++	data->num = ARRAY_SIZE(sd5116_gates);
++
++	for (i = 0; i < ARRAY_SIZE(sd5116_gates); i++) {
++		struct clk_init_data init = {
++			.name = sd5116_gates[i].name,
++			.ops = &sd5116_gate_ops,
++			.parent_data = &parent,
++			.num_parents = 1,
++		};
++		struct sd5116_gate *gate;
++
++		gate = devm_kzalloc(dev, sizeof(*gate), GFP_KERNEL);
++		if (!gate)
++			return -ENOMEM;
++
++		gate->regmap = regmap;
++		gate->mask = sd5116_gates[i].mask;
++		gate->hw.init = &init;
++
++		ret = devm_clk_hw_register(dev, &gate->hw);
++		if (ret)
++			return ret;
++		data->hws[i] = &gate->hw;
++	}
++
++	return devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, data);
++}
++
++static const struct of_device_id sd5116_clk_of_match[] = {
++	{ .compatible = "hisilicon,sd5116-clk" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sd5116_clk_of_match);
++
++static struct platform_driver sd5116_clk_driver = {
++	.probe = sd5116_clk_probe,
++	.driver = {
++		.name = "sd5116-clk",
++		.of_match_table = sd5116_clk_of_match,
++	},
++};
++module_platform_driver(sd5116_clk_driver);
++
++MODULE_DESCRIPTION("HiSilicon SD5116 clock gates");
++MODULE_LICENSE("GPL");
+--- /dev/null
++++ b/drivers/net/dsa/sd5116.c
+@@ -0,0 +1,790 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HiSilicon SD5116 embedded switch driver
++ *
++ * The switch has a PON port (0), a CPU port (4) connected to the PIE DMA
++ * engine, and Gigabit Ethernet ports (8 and up, one per LAN MAC). It has no
++ * CPU tag, so tag_8021q VLANs identify the user ports.
++ *
++ * Register usage was determined by reverse engineering the vendor firmware.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/delay.h>
++#include <linux/dsa/8021q.h>
++#include <linux/dsa/sd5116.h>
++#include <linux/if_bridge.h>
++#include <linux/if_vlan.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/mfd/syscon.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++#include <net/dsa.h>
++
++#define SD5116_NUM_PORTS	9
++#define SD5116_CPU_PORT		4
++#define SD5116_FIRST_GE_PORT	8
++#define SD5116_NUM_VLANS	8
++/* the vendor limit, frame check sequence included */
++#define SD5116_MAX_FRAME	2000
++
++/* system controller */
++#define SYSCTRL_DP_RST		0x30
++#define SYSCTRL_DP_RST_MASK	(GENMASK(26, 25) | GENMASK(2, 0))
++
++/* offsets from the switch base (0x11000000) */
++#define EQM_CMD			0x0200048
++#define EQM_CMD_START		BIT(31)
++#define EQM_CMD_WRITE		BIT(30)
++#define EQM_CMD_TYPE		GENMASK(27, 20)
++#define EQM_CMD_IDX		GENMASK(15, 0)
++#define EQM_RDATA(n)		(0x020004c + (n) * 4)
++#define EQM_WDATA(n)		(0x020005c + (n) * 4)
++#define EQM_SCHED		0x10
++#define EQM_THRESH		0x11
++#define EQM_DEPTH		0x13
++#define EQM_CHAN		0x20
++#define EQM_QBIND		0x22
++#define EQM_QPRIO		0x23
++#define EQM_CPU_WRR		0x50
++#define QBIND_VALID		BIT(18)
++#define QBIND_WEIGHT		GENMASK(17, 14)
++#define QBIND_ETH		BIT(13)
++#define QBIND_SCHED		GENMASK(4, 0)
++#define QPRIO			GENMASK(18, 16)
++#define CPU_QUEUE		0x09
++#define CPU_QUEUE_PROFILE	0x1a
++#define QUEUE_EN		BIT(7)
++
++/* flow control of a GE port, n = port - SD5116_FIRST_GE_PORT */
++#define IPS_FC_CTRL		0x0080104
++#define FAM_FC(n)		(0x0100010 + (n) * 4)
++#define FAM_FC_EN		BIT(31)
++#define FAM_FC_XOFF		GENMASK(29, 16)
++#define FAM_FC_XON		GENMASK(13, 0)
++
++#define IFC_ACT(n)		(0x1150000 + (n) * 0x10)
++#define OPP_POLICER		0x1440040
++#define OPP_QMAP(row)		(0x1442800 + (row) * 0x20)
++
++#define PA_PORT_CFG(p)		(0x10c0000 + (p) * 0x10)
++#define PA_TAGGED_ACT		GENMASK(29, 28)
++#define PA_PRIO_TAGGED_ACT	GENMASK(25, 24)
++#define PA_UNTAGGED_ACT		GENMASK(21, 20)
++#define TAG_ACT_ADD		1
++
++#define L2_FDB_FLUSH		0x11801b0
++#define L2_FDB_FLUSH_ALL	BIT(0)
++
++#define MCC_BCT(vid)		(0x13c0000 + (vid) * 4)
++#define MCC_BCT_VALID		BIT(10)
++#define MCC_BCT_HEAD		GENMASK(9, 0)
++#define MCC_MCG(i)		(0x13c4000 + (i) * 4)
++#define MCC_MCG_NEXT		GENMASK(9, 0)
++#define MCC_MCG_PORT		GENMASK(13, 10)
++#define MCC_MCG_END		BIT(14)
++#define MCC_MCG_VALID		BIT(25)
++
++#define OPP_EGR_TAG(p)		(0x1400020 + (p) * 4)
++#define OPP_TAGGED_ACT		GENMASK(22, 20)
++#define TAG_ACT_STRIP_OUTER	1
++
++#define VLAN_ENTRY(vid)		(0x14c0000 + (vid) * 0x10)
++#define VLAN_MEMBERS		GENMASK(15, 0)
++#define VLAN_KEEP_TAG		GENMASK(31, 16)
++#define VLAN_VALID		BIT(0)
++#define PORT_DEFAULT_TAG(p)	(0x14d7000 + (p) * 4)
++#define DEFAULT_TAG_VID		GENMASK(11, 0)
++#define DEFAULT_TAG_TPID	GENMASK(17, 16)
++#define TPID_SEL_8021Q		1
++
++/* GE MAC, one block per port */
++#define GE_MAC(p)		(((p) - SD5116_FIRST_GE_PORT) * 0x80000)
++#define GE_MODE			0x14
++#define GE_MODE_SPEED		GENMASK(1, 0)
++#define GE_MODE_FULL_DUPLEX	BIT(2)
++#define GE_MODE_UPDATE		0x18
++#define GE_MODE_UPDATE_EN	BIT(0)
++#define GE_PORT_EN		0x1c
++#define GE_RX_PAUSE_EN		0x50
++#define GE_MAX_FRAME		0x100
++#define GE_MAX_FRAME_LEN	GENMASK(13, 0)
++
++/* 64-bit MAC counters, low word first */
++#define GE_CNT_RX_TOTAL		0x400
++#define GE_CNT_RX_UC		0x408
++#define GE_CNT_RX_MC		0x410
++#define GE_CNT_RX_BC		0x418
++#define GE_CNT_RX_PAUSE		0x420
++#define GE_CNT_RX_OVER_2000	0x478
++#define GE_CNT_RX_UNDERSIZE	0x480
++#define GE_CNT_RX_FRAG		0x488
++#define GE_CNT_RX_JABBER	0x498
++#define GE_CNT_RX_FCS_ERR	0x4a0
++#define GE_CNT_RX_ALIGN_ERR	0x4a8
++#define GE_CNT_RX_FIFO_OVERRUN	0x4b0
++#define GE_CNT_RX_BYTE_OK	0x4c0
++#define GE_CNT_TX		0x4d0
++#define GE_CNT_TX_MC		0x4e0
++#define GE_CNT_TX_SINGLE_COL	0x548
++#define GE_CNT_TX_MULTI_COL	0x550
++#define GE_CNT_TX_EXCESS_COL	0x558
++#define GE_CNT_TX_LATE_COL	0x560
++#define GE_CNT_TX_CRS_LOST	0x570
++#define GE_CNT_TX_FIFO_UNDERRUN	0x580
++#define GE_CNT_TX_BYTE_OK	0x588
++
++struct sd5116_mib {
++	u16 offset;
++	const char *name;
++};
++
++static const struct sd5116_mib sd5116_mibs[] = {
++	{ GE_CNT_RX_TOTAL, "rx_total" },
++	{ GE_CNT_RX_UC, "rx_uc" },
++	{ GE_CNT_RX_MC, "rx_mc" },
++	{ GE_CNT_RX_BC, "rx_bc" },
++	{ GE_CNT_RX_PAUSE, "rx_pause" },
++	{ 0x430, "rx_miu" },
++	{ 0x438, "rx_miu_to_63" },
++	{ 0x440, "rx_64" },
++	{ 0x448, "rx_65_to_127" },
++	{ 0x450, "rx_128_to_255" },
++	{ 0x458, "rx_256_to_511" },
++	{ 0x460, "rx_512_to_1023" },
++	{ 0x468, "rx_1024_to_1518" },
++	{ 0x470, "rx_1519_to_2000" },
++	{ GE_CNT_RX_OVER_2000, "rx_over_2000" },
++	{ GE_CNT_RX_UNDERSIZE, "rx_undersize" },
++	{ GE_CNT_RX_FRAG, "rx_frag" },
++	{ GE_CNT_RX_JABBER, "rx_jabber" },
++	{ GE_CNT_RX_FCS_ERR, "rx_fcs_err" },
++	{ GE_CNT_RX_ALIGN_ERR, "rx_align_err" },
++	{ GE_CNT_RX_FIFO_OVERRUN, "rx_fifo_overrun" },
++	{ GE_CNT_RX_BYTE_OK, "rx_byte_ok" },
++	{ 0x4c8, "rx_byte_err" },
++	{ GE_CNT_TX, "tx" },
++	{ 0x4d8, "tx_uc" },
++	{ GE_CNT_TX_MC, "tx_mc" },
++	{ 0x4e8, "tx_bc" },
++	{ 0x4f0, "tx_pause" },
++	{ 0x4f8, "tx_miu_to_63" },
++	{ 0x500, "tx_64" },
++	{ 0x508, "tx_65_to_127" },
++	{ 0x510, "tx_128_to_255" },
++	{ 0x518, "tx_256_to_511" },
++	{ 0x520, "tx_512_to_1023" },
++	{ 0x528, "tx_1024_to_1518" },
++	{ 0x530, "tx_1519_to_2000" },
++	{ 0x538, "tx_over_2000" },
++	{ GE_CNT_TX_SINGLE_COL, "tx_single_col" },
++	{ GE_CNT_TX_MULTI_COL, "tx_multi_col" },
++	{ GE_CNT_TX_EXCESS_COL, "tx_excess_col" },
++	{ GE_CNT_TX_LATE_COL, "tx_late_col" },
++	{ 0x568, "tx_deferral" },
++	{ GE_CNT_TX_CRS_LOST, "tx_crs_lost" },
++	{ GE_CNT_TX_FIFO_UNDERRUN, "tx_fifo_underrun" },
++	{ GE_CNT_TX_BYTE_OK, "tx_byte_ok" },
++	{ 0x590, "tx_byte_err" },
++};
++
++struct sd5116_vlan {
++	u16 vid;
++	u16 members;
++};
++
++struct sd5116_switch {
++	void __iomem *base;
++	void __iomem *mac;
++	struct regmap *sysctrl;
++	struct dsa_switch ds;
++	struct sd5116_vlan vlans[SD5116_NUM_VLANS];
++	u16 pvid[SD5116_NUM_PORTS];
++	int eqm_err;
++};
++
++static void sd5116_eqm_cmd(struct sd5116_switch *sw, u32 cmd)
++{
++	u32 val;
++
++	if (readl_poll_timeout(sw->base + EQM_CMD, val, !(val & EQM_CMD_START),
++			       1, 2000))
++		sw->eqm_err = -ETIMEDOUT;
++	writel(cmd, sw->base + EQM_CMD);
++	if (readl_poll_timeout(sw->base + EQM_CMD, val, !(val & EQM_CMD_START),
++			       1, 2000))
++		sw->eqm_err = -ETIMEDOUT;
++}
++
++static void sd5116_eqm_write(struct sd5116_switch *sw, u32 type, u32 idx,
++			     const u32 val[4])
++{
++	int i;
++
++	for (i = 0; i < 4; i++)
++		writel(val[i], sw->base + EQM_WDATA(i));
++	sd5116_eqm_cmd(sw, EQM_CMD_START | EQM_CMD_WRITE |
++		       FIELD_PREP(EQM_CMD_TYPE, type) |
++		       FIELD_PREP(EQM_CMD_IDX, idx));
++}
++
++static void sd5116_eqm_read(struct sd5116_switch *sw, u32 type, u32 idx,
++			    u32 val[4])
++{
++	int i;
++
++	sd5116_eqm_cmd(sw, EQM_CMD_START | FIELD_PREP(EQM_CMD_TYPE, type) |
++		       FIELD_PREP(EQM_CMD_IDX, idx));
++	for (i = 0; i < 4; i++)
++		val[i] = readl(sw->base + EQM_RDATA(i));
++}
++
++static void sd5116_bind_queues(struct sd5116_switch *sw, u32 first, int n,
++			       u32 sched, u32 flags)
++{
++	int i;
++
++	for (i = 0; i < n; i++) {
++		u32 bind[4] = { QBIND_VALID | FIELD_PREP(QBIND_WEIGHT, i) |
++				flags | FIELD_PREP(QBIND_SCHED, sched) };
++		u32 prio[4] = { FIELD_PREP(QPRIO, 7 - i) };
++
++		sd5116_eqm_write(sw, EQM_QBIND, first + i, bind);
++		sd5116_eqm_write(sw, EQM_QPRIO, first + i, prio);
++	}
++}
++
++/*
++ * The egress queue manager (EQM) and output processor (OPP) tables are not
++ * cleared at power-on and are all needed before any frame is forwarded. The
++ * values are the vendor firmware's defaults.
++ */
++static void sd5116_queue_init(struct sd5116_switch *sw)
++{
++	static const u32 depth[][3] = {
++		{ 0x01, 0x14500000, 0x0fa00000 }, { 0x02, 0x14500000, 0x0fa00000 },
++		{ 0x03, 0x14500000, 0x0fa00000 }, { 0x04, 0x14500000, 0x0fa00000 },
++		{ 0x05, 0x14500000, 0x0fa00000 }, { 0x06, 0x14500000, 0x0fa00000 },
++		{ 0x07, 0x14500000, 0x0fa00000 }, { 0x08, 0x14500000, 0x0fa00000 },
++		{ 0x09, 0x11940000, 0x0a8c0000 }, { 0x0a, 0x11f80000, 0x0a8c0000 },
++		{ 0x0b, 0x125c0000, 0x0af00000 }, { 0x0c, 0x12c00000, 0x0af00000 },
++		{ 0x0d, 0x13240000, 0x0b540000 }, { 0x0e, 0x13880000, 0x0b540000 },
++		{ 0x0f, 0x13ec0000, 0x0bb80000 }, { 0x10, 0x14500000, 0x0bb80000 },
++		{ 0x1a, 0x07d00000, 0x03e80000 }, { 0x1b, 0x07d00000, 0x03e80000 },
++		{ 0x1c, 0x01f40000, 0x00c80000 }, { 0x1d, 0x01f40000, 0x00c80000 },
++		{ 0x1e, 0x14500000, 0x0fa00000 }, { 0x1f, 0x14500000, 0x0bb80000 },
++	};
++	/* (row, first queue): a row maps priorities 0-7 to 8 queues */
++	static const u16 qmap[][2] = {
++		{ 2, 0x101 }, { 3, 0x101 }, { 4, 0x109 }, { 5, 0x109 },
++		{ 8, 0x151 }, { 9, 0x151 }, { 10, 0x111 }, { 11, 0x111 },
++		{ 12, 0x119 }, { 13, 0x119 }, { 14, 0x121 }, { 15, 0x121 },
++		{ 16, 0x111 }, { 17, 0x119 }, { 18, 0x121 }, { 19, 0x129 },
++		{ 20, 0x131 }, { 21, 0x139 }, { 22, 0x141 }, { 23, 0x149 },
++	};
++	static const u32 policer[] = { 0x81, 0xbf, 0x81, 0, 0x81, 0xbf, 0x81 };
++	static const u32 thresh_q1[4] = { 0x003e0dac, 0x10000dac, 0x00000dac, 0x00000dac };
++	static const u32 thresh_cpu[4] = { 0x035b01f4, 0x1020012c, 0x000001f4, 0x0100012c };
++	static const u32 sched_eth[4] = { 0x83828110, 0x87868584, 0x00000088, 0 };
++	static const u32 cpu_wrr[4] = { 0x13421342 };
++	u32 v[4];
++	int i, j;
++
++	for (i = 0; i < ARRAY_SIZE(depth); i++) {
++		u32 d[4] = { depth[i][1], depth[i][2], 0x1d4c0000 };
++
++		sd5116_eqm_write(sw, EQM_DEPTH, depth[i][0], d);
++	}
++	sd5116_eqm_write(sw, EQM_THRESH, 0x01, thresh_q1);
++	sd5116_eqm_write(sw, EQM_THRESH, CPU_QUEUE_PROFILE, thresh_cpu);
++	sd5116_eqm_write(sw, EQM_SCHED, 0x3d, sched_eth);
++
++	sd5116_bind_queues(sw, 0x51, 8, 8, QBIND_ETH);
++	sd5116_bind_queues(sw, 0x01, 8, 3, QBIND_ETH);
++	sd5116_bind_queues(sw, 0x11, 8, 0x10, QBIND_ETH);
++	sd5116_bind_queues(sw, 0x19, 7, 0x11, QBIND_ETH);
++	sd5116_eqm_write(sw, EQM_CPU_WRR, CPU_QUEUE, cpu_wrr);
++	sd5116_bind_queues(sw, CPU_QUEUE, 8, SD5116_CPU_PORT, 0);
++
++	/* enable the first CPU queue with its threshold profile */
++	sd5116_eqm_read(sw, EQM_SCHED, CPU_QUEUE >> 4, v);
++	v[(CPU_QUEUE & 0xc) / 4] |= (QUEUE_EN | CPU_QUEUE_PROFILE) <<
++				    ((CPU_QUEUE & 3) * 8);
++	sd5116_eqm_write(sw, EQM_SCHED, CPU_QUEUE >> 4, v);
++
++	/* egress channel of a port -> its scheduler (port * 8), vendor shaping */
++	for (i = 0; i < 2; i++) {
++		u32 port = i ? SD5116_FIRST_GE_PORT : SD5116_CPU_PORT;
++		u32 chan[4] = { port * 8, 0x00053977 };
++
++		sd5116_eqm_write(sw, EQM_CHAN, port, chan);
++	}
++
++	for (i = 0; i < ARRAY_SIZE(qmap); i++)
++		for (j = 0; j < 8; j++)
++			writel(qmap[i][1] + j, sw->base + OPP_QMAP(qmap[i][0]) + j * 4);
++
++	for (i = 0; i < ARRAY_SIZE(policer); i++)
++		if (policer[i])
++			writel(policer[i], sw->base + OPP_POLICER + i * 4);
++
++	/* ingress classification actions used for LAN traffic */
++	writel(0x00000800, sw->base + IFC_ACT(2));
++	writel(0, sw->base + IFC_ACT(2) + 4);
++	writel(0x00011000, sw->base + IFC_ACT(4));
++}
++
++static int sd5116_hw_init(struct sd5116_switch *sw)
++{
++	int vid;
++
++	/* restarts the switch engines (and the PIE) */
++	regmap_clear_bits(sw->sysctrl, SYSCTRL_DP_RST, SYSCTRL_DP_RST_MASK);
++	usleep_range(1000, 2000);
++	regmap_set_bits(sw->sysctrl, SYSCTRL_DP_RST, SYSCTRL_DP_RST_MASK);
++
++	/*
++	 * The address and flood tables are not cleared at power-on either:
++	 * flush the learned addresses and let only the VLANs set up below
++	 * flood, so no frame reaches a port outside its VLAN.
++	 */
++	writel(readl(sw->base + L2_FDB_FLUSH) | L2_FDB_FLUSH_ALL,
++	       sw->base + L2_FDB_FLUSH);
++	usleep_range(1000, 2000);
++	for (vid = 0; vid < VLAN_N_VID; vid++)
++		writel(0, sw->base + MCC_BCT(vid));
++
++	sd5116_queue_init(sw);
++
++	return sw->eqm_err;
++}
++
++/*
++ * Flooding uses a per-VLAN linked list of destination ports in the MCC_mcg
++ * table. VLAN slot n owns entries 1 + n * SD5116_NUM_PORTS onwards.
++ */
++static void sd5116_vlan_sync(struct sd5116_switch *sw, int slot)
++{
++	struct sd5116_vlan *v = &sw->vlans[slot];
++	unsigned int head = 1 + slot * SD5116_NUM_PORTS, i = head;
++	unsigned long members = v->members;
++	int port;
++
++	writel(FIELD_PREP(VLAN_MEMBERS, v->members) | VLAN_KEEP_TAG,
++	       sw->base + VLAN_ENTRY(v->vid));
++	writel(v->members ? VLAN_VALID : 0, sw->base + VLAN_ENTRY(v->vid) + 4);
++
++	for_each_set_bit(port, &members, SD5116_NUM_PORTS) {
++		u32 node = MCC_MCG_VALID | FIELD_PREP(MCC_MCG_PORT, port);
++
++		if (port == find_last_bit(&members, SD5116_NUM_PORTS))
++			node |= MCC_MCG_END;
++		else
++			node |= FIELD_PREP(MCC_MCG_NEXT, i + 1);
++		writel(node, sw->base + MCC_MCG(i++));
++	}
++	writel(v->members ? MCC_BCT_VALID | FIELD_PREP(MCC_BCT_HEAD, head) : 0,
++	       sw->base + MCC_BCT(v->vid));
++}
++
++static void sd5116_set_pvid(struct sd5116_switch *sw, int port, u16 vid)
++{
++	sw->pvid[port] = vid;
++	writel(FIELD_PREP(DEFAULT_TAG_TPID, TPID_SEL_8021Q) |
++	       FIELD_PREP(DEFAULT_TAG_VID, vid),
++	       sw->base + PORT_DEFAULT_TAG(port));
++}
++
++static int sd5116_vlan_member(struct sd5116_switch *sw, u16 vid, int port,
++			      bool member)
++{
++	int i, slot = -1;
++
++	for (i = 0; i < SD5116_NUM_VLANS; i++) {
++		if (sw->vlans[i].members && sw->vlans[i].vid == vid) {
++			slot = i;
++			break;
++		}
++		if (!sw->vlans[i].members && slot < 0)
++			slot = i;
++	}
++	if (slot < 0)
++		return -ENOSPC;
++	if (!member && !(sw->vlans[slot].members & BIT(port)))
++		return -ENOENT;
++
++	sw->vlans[slot].vid = vid;
++	if (member)
++		sw->vlans[slot].members |= BIT(port);
++	else
++		sw->vlans[slot].members &= ~BIT(port);
++	sd5116_vlan_sync(sw, slot);
++
++	return 0;
++}
++
++/*
++ * The switch floods frames back to their ingress port. So the tag_8021q VLAN
++ * of a user port, its PVID, only has the CPU port as member, and the CPU
++ * sends to the user port in a second VLAN that only has the user port.
++ */
++static int sd5116_tag_8021q_vlan_add(struct dsa_switch *ds, int port, u16 vid,
++				     u16 flags)
++{
++	struct sd5116_switch *sw = ds->priv;
++	int ret;
++
++	/* egress untagging is per port, not per VLAN */
++	if ((flags & BRIDGE_VLAN_INFO_UNTAGGED) &&
++	    !(flags & BRIDGE_VLAN_INFO_PVID))
++		return -EOPNOTSUPP;
++
++	if (dsa_is_cpu_port(ds, port))
++		return sd5116_vlan_member(sw, vid, port, true);
++
++	ret = sd5116_vlan_member(sw, SD5116_TX_VID(vid), port, true);
++	if (!ret && (flags & BRIDGE_VLAN_INFO_PVID))
++		sd5116_set_pvid(sw, port, vid);
++
++	return ret;
++}
++
++static int sd5116_tag_8021q_vlan_del(struct dsa_switch *ds, int port, u16 vid)
++{
++	struct sd5116_switch *sw = ds->priv;
++
++	if (dsa_is_cpu_port(ds, port))
++		return sd5116_vlan_member(sw, vid, port, false);
++
++	if (sw->pvid[port] == vid)
++		sd5116_set_pvid(sw, port, 0);
++
++	return sd5116_vlan_member(sw, SD5116_TX_VID(vid), port, false);
++}
++
++static int sd5116_setup(struct dsa_switch *ds)
++{
++	struct sd5116_switch *sw = ds->priv;
++	struct dsa_port *dp;
++	int ret;
++
++	ret = sd5116_hw_init(sw);
++	if (ret)
++		return dev_err_probe(ds->dev, ret, "queue manager timeout\n");
++
++	/*
++	 * User ports push the PVID tag on all ingress frames, already tagged
++	 * ones included so they cannot pick another VLAN, and strip the outer
++	 * tag on egress. The CPU port passes the tag through.
++	 */
++	dsa_switch_for_each_user_port(dp, ds) {
++		writel(FIELD_PREP(PA_TAGGED_ACT, TAG_ACT_ADD) |
++		       FIELD_PREP(PA_PRIO_TAGGED_ACT, TAG_ACT_ADD) |
++		       FIELD_PREP(PA_UNTAGGED_ACT, TAG_ACT_ADD),
++		       sw->base + PA_PORT_CFG(dp->index));
++		writel(FIELD_PREP(OPP_TAGGED_ACT, TAG_ACT_STRIP_OUTER),
++		       sw->base + OPP_EGR_TAG(dp->index));
++	}
++
++	rtnl_lock();
++	ret = dsa_tag_8021q_register(ds, htons(ETH_P_8021Q));
++	rtnl_unlock();
++
++	return ret;
++}
++
++static void sd5116_teardown(struct dsa_switch *ds)
++{
++	rtnl_lock();
++	dsa_tag_8021q_unregister(ds);
++	rtnl_unlock();
++}
++
++static enum dsa_tag_protocol
++sd5116_get_tag_protocol(struct dsa_switch *ds, int port,
++			enum dsa_tag_protocol mp)
++{
++	return DSA_TAG_PROTO_SD5116_8021Q;
++}
++
++static void sd5116_phylink_get_caps(struct dsa_switch *ds, int port,
++				    struct phylink_config *config)
++{
++	if (port == SD5116_CPU_PORT) {
++		__set_bit(PHY_INTERFACE_MODE_INTERNAL,
++			  config->supported_interfaces);
++		config->mac_capabilities = MAC_1000FD;
++	} else if (port >= SD5116_FIRST_GE_PORT) {
++		__set_bit(PHY_INTERFACE_MODE_GMII,
++			  config->supported_interfaces);
++		config->mac_capabilities = MAC_SYM_PAUSE | MAC_10 | MAC_100 |
++					   MAC_1000;
++	}
++}
++
++/* bit 1 for the first GE port, then bit 9 and every 4 bits (vendor layout) */
++static u32 sd5116_ips_fc_en(int n)
++{
++	return BIT(n ? n * 4 + 5 : 1);
++}
++
++/* thresholds are the vendor defaults */
++static void sd5116_set_flow_control(struct sd5116_switch *sw, int port,
++				    bool enable)
++{
++	int n = port - SD5116_FIRST_GE_PORT;
++	u32 val;
++
++	writel((enable ? FAM_FC_EN : 0) | FIELD_PREP(FAM_FC_XOFF, 250) |
++	       FIELD_PREP(FAM_FC_XON, 50), sw->base + FAM_FC(n));
++
++	val = readl(sw->base + IPS_FC_CTRL) & ~sd5116_ips_fc_en(n);
++	if (enable)
++		val |= sd5116_ips_fc_en(n);
++	writel(val, sw->base + IPS_FC_CTRL);
++}
++
++static void sd5116_mac_config(struct phylink_config *config, unsigned int mode,
++			      const struct phylink_link_state *state)
++{
++}
++
++/* GE_MODE and GE_PORT_EN only take writes while updates are enabled */
++static void sd5116_ge_update(struct sd5116_switch *sw, int port, u16 reg,
++			     u32 val)
++{
++	void __iomem *mac = sw->mac + GE_MAC(port);
++
++	writel(readl(mac + GE_MODE_UPDATE) | GE_MODE_UPDATE_EN,
++	       mac + GE_MODE_UPDATE);
++	writel(val, mac + reg);
++	writel(readl(mac + GE_MODE_UPDATE) & ~GE_MODE_UPDATE_EN,
++	       mac + GE_MODE_UPDATE);
++}
++
++static void sd5116_mac_link_down(struct phylink_config *config,
++				 unsigned int mode, phy_interface_t interface)
++{
++	struct dsa_port *dp = dsa_phylink_to_port(config);
++
++	if (dp->index >= SD5116_FIRST_GE_PORT)
++		sd5116_ge_update(dp->ds->priv, dp->index, GE_PORT_EN, 0);
++}
++
++static void sd5116_mac_link_up(struct phylink_config *config,
++			       struct phy_device *phydev, unsigned int mode,
++			       phy_interface_t interface, int speed, int duplex,
++			       bool tx_pause, bool rx_pause)
++{
++	struct dsa_port *dp = dsa_phylink_to_port(config);
++	struct sd5116_switch *sw = dp->ds->priv;
++	u32 val;
++
++	if (dp->index < SD5116_FIRST_GE_PORT)
++		return;
++
++	val = FIELD_PREP(GE_MODE_SPEED, speed == SPEED_1000 ? 2 :
++					speed == SPEED_100 ? 1 : 0);
++	if (duplex == DUPLEX_FULL)
++		val |= GE_MODE_FULL_DUPLEX;
++
++	sd5116_ge_update(sw, dp->index, GE_MODE, val);
++	sd5116_set_flow_control(sw, dp->index, tx_pause);
++	writel(rx_pause, sw->mac + GE_MAC(dp->index) + GE_RX_PAUSE_EN);
++	sd5116_ge_update(sw, dp->index, GE_PORT_EN, 1);
++}
++
++static int sd5116_port_change_mtu(struct dsa_switch *ds, int port, int new_mtu)
++{
++	struct sd5116_switch *sw = ds->priv;
++	void __iomem *reg = sw->mac + GE_MAC(port) + GE_MAX_FRAME;
++
++	if (port < SD5116_FIRST_GE_PORT)
++		return 0;
++
++	writel((readl(reg) & ~GE_MAX_FRAME_LEN) |
++	       FIELD_PREP(GE_MAX_FRAME_LEN,
++			  new_mtu + VLAN_ETH_HLEN + ETH_FCS_LEN), reg);
++
++	return 0;
++}
++
++static int sd5116_port_max_mtu(struct dsa_switch *ds, int port)
++{
++	return SD5116_MAX_FRAME - VLAN_ETH_HLEN - ETH_FCS_LEN;
++}
++
++static u64 sd5116_read_cnt(struct sd5116_switch *sw, int port, u16 offset)
++{
++	void __iomem *reg = sw->mac + GE_MAC(port) + offset;
++	u32 hi, lo;
++
++	do {
++		hi = readl(reg + 4);
++		lo = readl(reg);
++	} while (hi != readl(reg + 4));
++
++	return (u64)hi << 32 | lo;
++}
++
++static int sd5116_get_sset_count(struct dsa_switch *ds, int port, int sset)
++{
++	if (sset != ETH_SS_STATS || port < SD5116_FIRST_GE_PORT)
++		return 0;
++
++	return ARRAY_SIZE(sd5116_mibs);
++}
++
++static void sd5116_get_strings(struct dsa_switch *ds, int port, u32 stringset,
++			       u8 *data)
++{
++	int i;
++
++	if (stringset != ETH_SS_STATS || port < SD5116_FIRST_GE_PORT)
++		return;
++
++	for (i = 0; i < ARRAY_SIZE(sd5116_mibs); i++)
++		ethtool_puts(&data, sd5116_mibs[i].name);
++}
++
++static void sd5116_get_ethtool_stats(struct dsa_switch *ds, int port, u64 *data)
++{
++	struct sd5116_switch *sw = ds->priv;
++	int i;
++
++	if (port < SD5116_FIRST_GE_PORT)
++		return;
++
++	for (i = 0; i < ARRAY_SIZE(sd5116_mibs); i++)
++		data[i] = sd5116_read_cnt(sw, port, sd5116_mibs[i].offset);
++}
++
++static void sd5116_get_stats64(struct dsa_switch *ds, int port,
++			       struct rtnl_link_stats64 *s)
++{
++	struct sd5116_switch *sw = ds->priv;
++
++	if (port < SD5116_FIRST_GE_PORT)
++		return;
++
++#define CNT(x) sd5116_read_cnt(sw, port, GE_CNT_##x)
++	/* the total includes frames over 2000 bytes, which are dropped */
++	s->rx_packets = CNT(RX_TOTAL) - CNT(RX_OVER_2000);
++	s->rx_bytes = CNT(RX_BYTE_OK);
++	s->multicast = CNT(RX_MC);
++	s->rx_crc_errors = CNT(RX_FCS_ERR);
++	s->rx_frame_errors = CNT(RX_ALIGN_ERR);
++	s->rx_length_errors = CNT(RX_UNDERSIZE) + CNT(RX_FRAG) +
++			      CNT(RX_JABBER) + CNT(RX_OVER_2000);
++	s->rx_fifo_errors = CNT(RX_FIFO_OVERRUN);
++	s->rx_errors = s->rx_crc_errors + s->rx_frame_errors +
++		       s->rx_length_errors + s->rx_fifo_errors;
++
++	s->tx_packets = CNT(TX);
++	s->tx_bytes = CNT(TX_BYTE_OK);
++	s->collisions = CNT(TX_SINGLE_COL) + CNT(TX_MULTI_COL);
++	s->tx_aborted_errors = CNT(TX_EXCESS_COL);
++	s->tx_window_errors = CNT(TX_LATE_COL);
++	s->tx_carrier_errors = CNT(TX_CRS_LOST);
++	s->tx_fifo_errors = CNT(TX_FIFO_UNDERRUN);
++	s->tx_errors = s->tx_aborted_errors + s->tx_window_errors +
++		       s->tx_carrier_errors + s->tx_fifo_errors;
++#undef CNT
++}
++
++static const struct phylink_mac_ops sd5116_phylink_mac_ops = {
++	.mac_config	= sd5116_mac_config,
++	.mac_link_down	= sd5116_mac_link_down,
++	.mac_link_up	= sd5116_mac_link_up,
++};
++
++static const struct dsa_switch_ops sd5116_switch_ops = {
++	.get_tag_protocol	= sd5116_get_tag_protocol,
++	.setup			= sd5116_setup,
++	.teardown		= sd5116_teardown,
++	.phylink_get_caps	= sd5116_phylink_get_caps,
++	.tag_8021q_vlan_add	= sd5116_tag_8021q_vlan_add,
++	.tag_8021q_vlan_del	= sd5116_tag_8021q_vlan_del,
++	.get_sset_count		= sd5116_get_sset_count,
++	.get_strings		= sd5116_get_strings,
++	.get_ethtool_stats	= sd5116_get_ethtool_stats,
++	.get_stats64		= sd5116_get_stats64,
++	.port_change_mtu	= sd5116_port_change_mtu,
++	.port_max_mtu		= sd5116_port_max_mtu,
++};
++
++static int sd5116_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct sd5116_switch *sw;
++
++	sw = devm_kzalloc(dev, sizeof(*sw), GFP_KERNEL);
++	if (!sw)
++		return -ENOMEM;
++
++	sw->base = devm_platform_ioremap_resource_byname(pdev, "switch");
++	if (IS_ERR(sw->base))
++		return PTR_ERR(sw->base);
++
++	sw->mac = devm_platform_ioremap_resource_byname(pdev, "mac");
++	if (IS_ERR(sw->mac))
++		return PTR_ERR(sw->mac);
++
++	sw->sysctrl = syscon_regmap_lookup_by_phandle(dev->of_node,
++						      "hisilicon,sysctrl");
++	if (IS_ERR(sw->sysctrl))
++		return dev_err_probe(dev, PTR_ERR(sw->sysctrl),
++				     "failed to get system controller\n");
++
++	sw->ds.dev = dev;
++	sw->ds.num_ports = SD5116_NUM_PORTS;
++	sw->ds.ops = &sd5116_switch_ops;
++	sw->ds.phylink_mac_ops = &sd5116_phylink_mac_ops;
++	sw->ds.priv = sw;
++	platform_set_drvdata(pdev, sw);
++
++	return dsa_register_switch(&sw->ds);
++}
++
++static void sd5116_remove(struct platform_device *pdev)
++{
++	struct sd5116_switch *sw = platform_get_drvdata(pdev);
++
++	if (sw)
++		dsa_unregister_switch(&sw->ds);
++}
++
++static void sd5116_shutdown(struct platform_device *pdev)
++{
++	struct sd5116_switch *sw = platform_get_drvdata(pdev);
++
++	if (!sw)
++		return;
++
++	dsa_switch_shutdown(&sw->ds);
++	platform_set_drvdata(pdev, NULL);
++}
++
++static const struct of_device_id sd5116_of_match[] = {
++	{ .compatible = "hisilicon,sd5116-switch" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sd5116_of_match);
++
++static struct platform_driver sd5116_driver = {
++	.probe = sd5116_probe,
++	.remove = sd5116_remove,
++	.shutdown = sd5116_shutdown,
++	.driver = {
++		.name = "sd5116-switch",
++		.of_match_table = sd5116_of_match,
++	},
++};
++module_platform_driver(sd5116_driver);
++
++MODULE_AUTHOR("Mario Moura <mm@mariomoura.com>");
++MODULE_DESCRIPTION("HiSilicon SD5116 embedded switch driver");
++MODULE_LICENSE("GPL");
+--- /dev/null
++++ b/drivers/net/ethernet/hisilicon/sd5116-pie.c
+@@ -0,0 +1,455 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HiSilicon SD5116 PIE (Packet Interface Engine) Ethernet driver
++ *
++ * The PIE is the DMA engine between the CPU and port 4 of the on-chip
++ * switch. It is used as the DSA conduit of that switch, so frames are passed
++ * through unmodified. The engine reads and writes only aligned buffers, so
++ * frames are copied through fixed coherent bounce buffers.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/dma-mapping.h>
++#include <linux/etherdevice.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/netdevice.h>
++#include <linux/of_net.h>
++#include <linux/platform_device.h>
++#include <linux/rtnetlink.h>
++#include <linux/sizes.h>
++#include <linux/workqueue.h>
++
++#define PIE_CTRL		0x000
++#define PIE_CTRL_EN		BIT(0)
++#define PIE_IRQ_STATUS		0x004	/* write 1 to clear */
++#define PIE_IRQ_MASK		0x008	/* 1 = masked */
++#define PIE_IRQ_RX		BIT(0)
++#define PIE_IRQ_TX		BIT(8)
++#define PIE_IRQ_ALL		GENMASK(19, 0)
++#define PIE_CFG			0x010
++#define PIE_STATUS		0x014
++#define PIE_STATUS_READY	BIT(0)
++#define PIE_CHAN_EN(n)		(0x01c + (n) * 4)
++#define PIE_NUM_CHAN		11
++#define PIE_RX_RING_BASE	0x100
++#define PIE_RX_RING_ORDER	0x104
++#define PIE_RX_PROD		0x108
++#define PIE_RX_CONS		0x10c
++#define PIE_MODE		0x180
++#define PIE_MODE_CHAN_MASK	GENMASK(7, 0)
++#define PIE_TX_RING_BASE	0x240
++#define PIE_TX_RING_ORDER	0x244
++#define PIE_TX_PROD		0x248
++#define PIE_TX_CONS		0x24c
++
++#define RING_ORDER		3
++#define RING_SIZE		BIT(RING_ORDER)
++#define RING_MASK		(RING_SIZE - 1)
++#define TX_BUF_SIZE		2048
++/* the engine has no RX size limit; fit the longest length it can report */
++#define RX_BUF_SIZE		SZ_16K
++
++struct pie_desc {
++	__le32 ctrl;
++	__le32 addr;
++	__le32 info;
++	__le32 meta;
++};
++
++#define DESC_OWN		BIT(15)
++#define DESC_TX_FWD		BIT(14)	/* without it frames never enter the switch */
++#define DESC_LEN		GENMASK(13, 0)
++
++struct sd5116_pie {
++	void __iomem *base;
++	struct device *dev;
++	struct net_device *ndev;
++	struct napi_struct napi;
++	struct work_struct reset_work;
++
++	struct pie_desc *tx_ring;
++	dma_addr_t tx_ring_dma;
++	void *tx_buf;
++	dma_addr_t tx_buf_dma;
++	unsigned int tx_len[RING_SIZE];
++	unsigned int tx_prod;
++	unsigned int tx_cons;
++
++	struct pie_desc *rx_ring;
++	dma_addr_t rx_ring_dma;
++	void *rx_buf;
++	dma_addr_t rx_buf_dma;
++	unsigned int rx_prod;
++	unsigned int rx_cons;
++};
++
++static void sd5116_pie_arm_rx(struct sd5116_pie *pie, unsigned int idx)
++{
++	struct pie_desc *desc = &pie->rx_ring[idx];
++
++	desc->addr = cpu_to_le32(pie->rx_buf_dma + idx * RX_BUF_SIZE);
++	desc->info = 0;
++	desc->meta = 0;
++	/* descriptor body must be visible before OWN is set */
++	wmb();
++	desc->ctrl = cpu_to_le32(DESC_OWN);
++}
++
++static int sd5116_pie_alloc_rings(struct sd5116_pie *pie)
++{
++	size_t ring = RING_SIZE * sizeof(struct pie_desc);
++
++	/* the engine cannot be stopped, so allocate for the device lifetime */
++	pie->tx_ring = dmam_alloc_coherent(pie->dev, ring, &pie->tx_ring_dma,
++					   GFP_KERNEL);
++	pie->rx_ring = dmam_alloc_coherent(pie->dev, ring, &pie->rx_ring_dma,
++					   GFP_KERNEL);
++	pie->tx_buf = dmam_alloc_coherent(pie->dev, RING_SIZE * TX_BUF_SIZE,
++					  &pie->tx_buf_dma, GFP_KERNEL);
++	pie->rx_buf = dmam_alloc_coherent(pie->dev, RING_SIZE * RX_BUF_SIZE,
++					  &pie->rx_buf_dma, GFP_KERNEL);
++	if (!pie->tx_ring || !pie->rx_ring || !pie->tx_buf || !pie->rx_buf)
++		return -ENOMEM;
++
++	return 0;
++}
++
++static int sd5116_pie_hw_start(struct sd5116_pie *pie)
++{
++	u32 val;
++	int i, ret;
++
++	ret = readl_poll_timeout(pie->base + PIE_STATUS, val,
++				 val & PIE_STATUS_READY, 1000, 100000);
++	if (ret)
++		return ret;
++
++	writel(readl(pie->base + PIE_CTRL) & ~PIE_CTRL_EN, pie->base + PIE_CTRL);
++	writel(PIE_IRQ_ALL, pie->base + PIE_IRQ_MASK);
++	writel(PIE_IRQ_ALL, pie->base + PIE_IRQ_STATUS);
++
++	for (i = 0; i < PIE_NUM_CHAN; i++)
++		writel(1, pie->base + PIE_CHAN_EN(i));
++	writel(readl(pie->base + PIE_MODE) & ~PIE_MODE_CHAN_MASK,
++	       pie->base + PIE_MODE);
++	writel(0x100, pie->base + PIE_CFG);
++
++	memset(pie->tx_ring, 0, RING_SIZE * sizeof(struct pie_desc));
++	for (i = 0; i < RING_SIZE; i++)
++		sd5116_pie_arm_rx(pie, i);
++
++	writel(pie->rx_ring_dma, pie->base + PIE_RX_RING_BASE);
++	writel(RING_ORDER, pie->base + PIE_RX_RING_ORDER);
++	writel(pie->tx_ring_dma, pie->base + PIE_TX_RING_BASE);
++	writel(RING_ORDER, pie->base + PIE_TX_RING_ORDER);
++
++	/* a new ring base does not reset the engine's consumer indices */
++	pie->rx_cons = readl(pie->base + PIE_RX_CONS) & RING_MASK;
++	pie->rx_prod = pie->rx_cons + RING_SIZE - 1;
++	pie->tx_cons = readl(pie->base + PIE_TX_CONS) & RING_MASK;
++	pie->tx_prod = pie->tx_cons;
++	writel(pie->rx_prod & RING_MASK, pie->base + PIE_RX_PROD);
++	writel(pie->tx_prod & RING_MASK, pie->base + PIE_TX_PROD);
++
++	return 0;
++}
++
++static netdev_tx_t sd5116_pie_xmit(struct sk_buff *skb, struct net_device *ndev)
++{
++	struct sd5116_pie *pie = netdev_priv(ndev);
++	struct pie_desc *desc;
++	unsigned int idx, len;
++
++	if (pie->tx_prod - pie->tx_cons >= RING_SIZE - 1) {
++		netif_stop_queue(ndev);
++		return NETDEV_TX_BUSY;
++	}
++
++	if (skb_put_padto(skb, ETH_ZLEN)) {
++		ndev->stats.tx_dropped++;
++		return NETDEV_TX_OK;
++	}
++
++	len = skb->len;
++	if (len > TX_BUF_SIZE) {
++		ndev->stats.tx_dropped++;
++		dev_kfree_skb_any(skb);
++		return NETDEV_TX_OK;
++	}
++
++	idx = pie->tx_prod & RING_MASK;
++	skb_copy_bits(skb, 0, pie->tx_buf + idx * TX_BUF_SIZE, len);
++	pie->tx_len[idx] = len;
++
++	desc = &pie->tx_ring[idx];
++	desc->addr = cpu_to_le32(pie->tx_buf_dma + idx * TX_BUF_SIZE);
++	desc->info = 0;
++	desc->meta = 0;
++	/* descriptor body must be visible before OWN is set */
++	wmb();
++	desc->ctrl = cpu_to_le32(DESC_OWN | DESC_TX_FWD | len);
++
++	pie->tx_prod++;
++	writel(pie->tx_prod & RING_MASK, pie->base + PIE_TX_PROD);
++
++	dev_consume_skb_any(skb);
++	return NETDEV_TX_OK;
++}
++
++static void sd5116_pie_tx_complete(struct sd5116_pie *pie)
++{
++	struct net_device *ndev = pie->ndev;
++	unsigned int idx;
++
++	while (pie->tx_cons != pie->tx_prod) {
++		idx = pie->tx_cons & RING_MASK;
++		if (le32_to_cpu(pie->tx_ring[idx].ctrl) & DESC_OWN)
++			break;
++
++		ndev->stats.tx_bytes += pie->tx_len[idx];
++		ndev->stats.tx_packets++;
++		pie->tx_cons++;
++	}
++
++	if (netif_queue_stopped(ndev) &&
++	    pie->tx_prod - pie->tx_cons < RING_SIZE - 1)
++		netif_wake_queue(ndev);
++}
++
++static int sd5116_pie_poll(struct napi_struct *napi, int budget)
++{
++	struct sd5116_pie *pie = container_of(napi, struct sd5116_pie, napi);
++	struct net_device *ndev = pie->ndev;
++	int done = 0;
++
++	sd5116_pie_tx_complete(pie);
++
++	while (done < budget && pie->rx_cons != pie->rx_prod) {
++		unsigned int idx = pie->rx_cons & RING_MASK;
++		u32 ctrl = le32_to_cpu(pie->rx_ring[idx].ctrl);
++		struct sk_buff *skb;
++		unsigned int len;
++
++		if (ctrl & DESC_OWN)
++			break;
++		/* read the buffer only after seeing OWN cleared */
++		rmb();
++
++		len = FIELD_GET(DESC_LEN, ctrl);
++		if (len < ETH_ZLEN) {
++			ndev->stats.rx_errors++;
++			goto refill;
++		}
++
++		skb = napi_alloc_skb(napi, len);
++		if (!skb) {
++			ndev->stats.rx_dropped++;
++			goto refill;
++		}
++		skb_put_data(skb, pie->rx_buf + idx * RX_BUF_SIZE, len);
++		skb->protocol = eth_type_trans(skb, ndev);
++		ndev->stats.rx_packets++;
++		ndev->stats.rx_bytes += len;
++		napi_gro_receive(napi, skb);
++refill:
++		sd5116_pie_arm_rx(pie, idx);
++		pie->rx_cons++;
++		done++;
++	}
++
++	if (done) {
++		pie->rx_prod += done;
++		writel(pie->rx_prod & RING_MASK, pie->base + PIE_RX_PROD);
++	}
++
++	if (done < budget && napi_complete_done(napi, done))
++		writel(PIE_IRQ_ALL & ~(PIE_IRQ_RX | PIE_IRQ_TX),
++		       pie->base + PIE_IRQ_MASK);
++
++	return done;
++}
++
++static irqreturn_t sd5116_pie_irq(int irq, void *dev_id)
++{
++	struct sd5116_pie *pie = dev_id;
++	u32 status;
++
++	status = readl(pie->base + PIE_IRQ_STATUS) & (PIE_IRQ_RX | PIE_IRQ_TX);
++	if (!status)
++		return IRQ_NONE;
++
++	writel(PIE_IRQ_ALL, pie->base + PIE_IRQ_MASK);
++	writel(status, pie->base + PIE_IRQ_STATUS);
++	napi_schedule(&pie->napi);
++
++	return IRQ_HANDLED;
++}
++
++static int sd5116_pie_open(struct net_device *ndev)
++{
++	struct sd5116_pie *pie = netdev_priv(ndev);
++	int ret;
++
++	ret = sd5116_pie_hw_start(pie);
++	if (ret)
++		return ret;
++
++	napi_enable(&pie->napi);
++	writel(PIE_IRQ_ALL & ~(PIE_IRQ_RX | PIE_IRQ_TX),
++	       pie->base + PIE_IRQ_MASK);
++	netif_carrier_on(ndev);
++	netif_start_queue(ndev);
++
++	return 0;
++}
++
++static int sd5116_pie_stop(struct net_device *ndev)
++{
++	struct sd5116_pie *pie = netdev_priv(ndev);
++	int i;
++
++	netif_stop_queue(ndev);
++	netif_carrier_off(ndev);
++	writel(PIE_IRQ_ALL, pie->base + PIE_IRQ_MASK);
++	writel(PIE_IRQ_ALL, pie->base + PIE_IRQ_STATUS);
++	napi_disable(&pie->napi);
++
++	/* take the RX descriptors back; the engine keeps running */
++	for (i = 0; i < RING_SIZE; i++)
++		pie->rx_ring[i].ctrl = 0;
++	/* the engine must see the descriptors released before we return */
++	wmb();
++
++	return 0;
++}
++
++static void sd5116_pie_reset_work(struct work_struct *work)
++{
++	struct sd5116_pie *pie = container_of(work, struct sd5116_pie,
++					      reset_work);
++	struct net_device *ndev = pie->ndev;
++	int ret;
++
++	rtnl_lock();
++	if (!netif_running(ndev))
++		goto out;
++
++	netif_tx_disable(ndev);
++	writel(PIE_IRQ_ALL, pie->base + PIE_IRQ_MASK);
++	napi_disable(&pie->napi);
++	ret = sd5116_pie_hw_start(pie);
++	napi_enable(&pie->napi);
++	if (ret) {
++		/* the queue stays stopped, so the watchdog retries */
++		netdev_err(ndev, "restart failed: %d\n", ret);
++		goto out;
++	}
++	writel(PIE_IRQ_ALL & ~(PIE_IRQ_RX | PIE_IRQ_TX),
++	       pie->base + PIE_IRQ_MASK);
++	netif_wake_queue(ndev);
++out:
++	rtnl_unlock();
++}
++
++static void sd5116_pie_tx_timeout(struct net_device *ndev, unsigned int txqueue)
++{
++	struct sd5116_pie *pie = netdev_priv(ndev);
++
++	schedule_work(&pie->reset_work);
++}
++
++static void sd5116_pie_cancel_reset(void *data)
++{
++	struct sd5116_pie *pie = data;
++
++	cancel_work_sync(&pie->reset_work);
++}
++
++static const struct net_device_ops sd5116_pie_netdev_ops = {
++	.ndo_open		= sd5116_pie_open,
++	.ndo_stop		= sd5116_pie_stop,
++	.ndo_start_xmit		= sd5116_pie_xmit,
++	.ndo_tx_timeout		= sd5116_pie_tx_timeout,
++	.ndo_set_mac_address	= eth_mac_addr,
++	.ndo_validate_addr	= eth_validate_addr,
++};
++
++static int sd5116_pie_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct net_device *ndev;
++	struct sd5116_pie *pie;
++	int irq, ret;
++
++	ndev = devm_alloc_etherdev(dev, sizeof(*pie));
++	if (!ndev)
++		return -ENOMEM;
++
++	SET_NETDEV_DEV(ndev, dev);
++	pie = netdev_priv(ndev);
++	pie->ndev = ndev;
++	pie->dev = dev;
++
++	pie->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(pie->base))
++		return PTR_ERR(pie->base);
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++
++	ret = sd5116_pie_alloc_rings(pie);
++	if (ret)
++		return ret;
++
++	/* the bootloader may have left sources unmasked */
++	writel(PIE_IRQ_ALL, pie->base + PIE_IRQ_MASK);
++	writel(PIE_IRQ_ALL, pie->base + PIE_IRQ_STATUS);
++
++	ret = devm_request_irq(dev, irq, sd5116_pie_irq, 0, dev_name(dev), pie);
++	if (ret)
++		return ret;
++
++	ret = of_get_ethdev_address(dev->of_node, ndev);
++	if (ret)
++		eth_hw_addr_random(ndev);
++
++	ndev->netdev_ops = &sd5116_pie_netdev_ops;
++	ndev->max_mtu = TX_BUF_SIZE - ETH_HLEN - ETH_FCS_LEN;
++	netif_napi_add(ndev, &pie->napi, sd5116_pie_poll);
++
++	/* released after the netdev is unregistered, so no reset can follow */
++	INIT_WORK(&pie->reset_work, sd5116_pie_reset_work);
++	ret = devm_add_action_or_reset(dev, sd5116_pie_cancel_reset, pie);
++	if (ret)
++		return ret;
++
++	return devm_register_netdev(dev, ndev);
++}
++
++static const struct of_device_id sd5116_pie_of_match[] = {
++	{ .compatible = "hisilicon,sd5116-pie" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sd5116_pie_of_match);
++
++static struct platform_driver sd5116_pie_driver = {
++	.probe = sd5116_pie_probe,
++	.driver = {
++		.name = "sd5116-pie",
++		.of_match_table = sd5116_pie_of_match,
++	},
++};
++module_platform_driver(sd5116_pie_driver);
++
++MODULE_AUTHOR("Mario Moura <mm@mariomoura.com>");
++MODULE_DESCRIPTION("HiSilicon SD5116 PIE Ethernet driver");
++MODULE_LICENSE("GPL");
+--- /dev/null
++++ b/drivers/net/mdio/mdio-sd5116.c
+@@ -0,0 +1,125 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HiSilicon SD5116 MDIO controller driver
++ *
++ * Register usage was determined by reverse engineering the vendor firmware.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/iopoll.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/of_mdio.h>
++#include <linux/platform_device.h>
++
++#define MDIO_MODE		0x00
++#define MDIO_MODE_MASK		GENMASK(2, 0)
++#define MDIO_CMD		0x04
++#define MDIO_CMD_START		BIT(0)
++#define MDIO_CMD_WRITE		BIT(1)
++#define MDIO_CMD_PHY		GENMASK(6, 2)
++#define MDIO_CMD_REG		GENMASK(11, 7)
++#define MDIO_CMD_DATA		GENMASK(27, 12)
++#define MDIO_RDATA		0x0c
++#define MDIO_RDATA_MASK		GENMASK(15, 0)
++#define MDIO_STATUS		0x10
++#define MDIO_STATUS_BUSY	GENMASK(2, 0)
++#define MDIO_STATUS_DONE	GENMASK(4, 3)
++
++#define MDIO_TIMEOUT_US		10000
++
++struct sd5116_mdio {
++	void __iomem *base;
++};
++
++static int sd5116_mdio_wait(struct sd5116_mdio *priv, u32 done)
++{
++	u32 val;
++
++	return readl_poll_timeout(priv->base + MDIO_STATUS, val,
++				  !(val & MDIO_STATUS_BUSY) &&
++				  (!done || (val & done)), 10, MDIO_TIMEOUT_US);
++}
++
++static int sd5116_mdio_xfer(struct sd5116_mdio *priv, u32 cmd)
++{
++	int ret;
++
++	ret = sd5116_mdio_wait(priv, 0);
++	if (ret)
++		return ret;
++
++	writel(MDIO_CMD_START | cmd, priv->base + MDIO_CMD);
++
++	return sd5116_mdio_wait(priv, MDIO_STATUS_DONE);
++}
++
++static int sd5116_mdio_read(struct mii_bus *bus, int addr, int regnum)
++{
++	struct sd5116_mdio *priv = bus->priv;
++	int ret;
++
++	ret = sd5116_mdio_xfer(priv, FIELD_PREP(MDIO_CMD_PHY, addr) |
++				     FIELD_PREP(MDIO_CMD_REG, regnum));
++	if (ret)
++		return ret;
++
++	return readl(priv->base + MDIO_RDATA) & MDIO_RDATA_MASK;
++}
++
++static int sd5116_mdio_write(struct mii_bus *bus, int addr, int regnum,
++			     u16 val)
++{
++	struct sd5116_mdio *priv = bus->priv;
++
++	return sd5116_mdio_xfer(priv, MDIO_CMD_WRITE |
++				      FIELD_PREP(MDIO_CMD_PHY, addr) |
++				      FIELD_PREP(MDIO_CMD_REG, regnum) |
++				      FIELD_PREP(MDIO_CMD_DATA, val));
++}
++
++static int sd5116_mdio_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct sd5116_mdio *priv;
++	struct mii_bus *bus;
++
++	bus = devm_mdiobus_alloc_size(dev, sizeof(*priv));
++	if (!bus)
++		return -ENOMEM;
++
++	priv = bus->priv;
++	priv->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(priv->base))
++		return PTR_ERR(priv->base);
++
++	bus->name = "sd5116-mdio";
++	bus->read = sd5116_mdio_read;
++	bus->write = sd5116_mdio_write;
++	bus->parent = dev;
++	snprintf(bus->id, MII_BUS_ID_SIZE, "%s", dev_name(dev));
++
++	writel(readl(priv->base + MDIO_MODE) & ~MDIO_MODE_MASK,
++	       priv->base + MDIO_MODE);
++
++	return devm_of_mdiobus_register(dev, bus, dev->of_node);
++}
++
++static const struct of_device_id sd5116_mdio_of_match[] = {
++	{ .compatible = "hisilicon,sd5116-mdio" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sd5116_mdio_of_match);
++
++static struct platform_driver sd5116_mdio_driver = {
++	.probe = sd5116_mdio_probe,
++	.driver = {
++		.name = "sd5116-mdio",
++		.of_match_table = sd5116_mdio_of_match,
++	},
++};
++module_platform_driver(sd5116_mdio_driver);
++
++MODULE_AUTHOR("Mario Moura <mm@mariomoura.com>");
++MODULE_DESCRIPTION("HiSilicon SD5116 MDIO controller driver");
++MODULE_LICENSE("GPL");
+--- /dev/null
++++ b/drivers/spi/spi-sd5116-sfc.c
+@@ -0,0 +1,198 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HiSilicon SD5116 SPI flash controller (SFC300) driver
++ *
++ * The controller exposes a command interface: opcode, address and up to
++ * 64 bytes of data are staged in registers and a single command register
++ * write starts the transfer. Only single-bit transfers with 3-byte
++ * addresses are supported.
++ *
++ * Register usage was determined by observing the vendor bootloader.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/minmax.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/spi/spi.h>
++#include <linux/spi/spi-mem.h>
++
++#define SFC_INT_RAW_STATUS	0x120
++#define SFC_INT_CLEAR		0x12c
++#define SFC_INT_OP_DONE		BIT(0)
++
++#define SFC_CMD_CONFIG		0x300
++#define SFC_CMD_START		BIT(0)
++#define SFC_CMD_SEL_CS		BIT(1)
++#define SFC_CMD_ADDR_EN		BIT(3)
++#define SFC_CMD_DUMMY_CNT	GENMASK(6, 4)	/* in bytes */
++#define SFC_CMD_DATA_EN		BIT(7)
++#define SFC_CMD_RW_READ		BIT(8)
++#define SFC_CMD_DATA_CNT	GENMASK(14, 9)
++
++#define SFC_CMD_INS		0x308
++#define SFC_CMD_ADDR		0x30c
++#define SFC_CMD_ADDR_MASK	GENMASK(29, 0)
++#define SFC_CMD_DATABUF		0x400
++#define SFC_DATABUF_SIZE	64
++
++#define SFC_NUM_CS		2
++#define SFC_TIMEOUT_US		100000
++
++struct sd5116_sfc {
++	void __iomem *base;
++};
++
++static bool sd5116_sfc_supports_op(struct spi_mem *mem,
++				   const struct spi_mem_op *op)
++{
++	if (op->cmd.buswidth != 1 || op->cmd.nbytes != 1 || op->cmd.dtr)
++		return false;
++	if (op->addr.nbytes &&
++	    (op->addr.nbytes != 3 || op->addr.buswidth != 1))
++		return false;
++	if (op->dummy.nbytes &&
++	    (op->dummy.buswidth != 1 ||
++	     op->dummy.nbytes > FIELD_MAX(SFC_CMD_DUMMY_CNT)))
++		return false;
++	if (op->data.nbytes && op->data.buswidth != 1)
++		return false;
++
++	return spi_mem_default_supports_op(mem, op);
++}
++
++static int sd5116_sfc_adjust_op_size(struct spi_mem *mem,
++				     struct spi_mem_op *op)
++{
++	op->data.nbytes = min(op->data.nbytes, SFC_DATABUF_SIZE);
++	return 0;
++}
++
++static void sd5116_sfc_write_buf(struct sd5116_sfc *sfc, const u8 *buf,
++				 unsigned int len)
++{
++	unsigned int i;
++	u32 val;
++
++	for (i = 0; i < len; i += 4) {
++		val = 0;
++		memcpy(&val, buf + i, min(4U, len - i));
++		writel(val, sfc->base + SFC_CMD_DATABUF + i);
++	}
++}
++
++static void sd5116_sfc_read_buf(struct sd5116_sfc *sfc, u8 *buf,
++				unsigned int len)
++{
++	unsigned int i;
++	u32 val;
++
++	for (i = 0; i < len; i += 4) {
++		val = readl(sfc->base + SFC_CMD_DATABUF + i);
++		memcpy(buf + i, &val, min(4U, len - i));
++	}
++}
++
++static int sd5116_sfc_exec_op(struct spi_mem *mem, const struct spi_mem_op *op)
++{
++	struct sd5116_sfc *sfc = spi_controller_get_devdata(mem->spi->controller);
++	unsigned int len = op->data.nbytes;
++	u32 cfg = SFC_CMD_START;
++	u32 status;
++	int ret;
++
++	if (len > SFC_DATABUF_SIZE)
++		return -EINVAL;
++
++	if (spi_get_chipselect(mem->spi, 0))
++		cfg |= SFC_CMD_SEL_CS;
++
++	writel(op->cmd.opcode, sfc->base + SFC_CMD_INS);
++
++	if (op->addr.nbytes) {
++		writel(op->addr.val & SFC_CMD_ADDR_MASK,
++		       sfc->base + SFC_CMD_ADDR);
++		cfg |= SFC_CMD_ADDR_EN;
++	}
++
++	cfg |= FIELD_PREP(SFC_CMD_DUMMY_CNT, op->dummy.nbytes);
++
++	if (len) {
++		cfg |= SFC_CMD_DATA_EN | FIELD_PREP(SFC_CMD_DATA_CNT, len - 1);
++		if (op->data.dir == SPI_MEM_DATA_IN)
++			cfg |= SFC_CMD_RW_READ;
++		else
++			sd5116_sfc_write_buf(sfc, op->data.buf.out, len);
++	}
++
++	writel(SFC_INT_OP_DONE, sfc->base + SFC_INT_CLEAR);
++	writel(cfg, sfc->base + SFC_CMD_CONFIG);
++
++	ret = readl_poll_timeout(sfc->base + SFC_INT_RAW_STATUS, status,
++				 status & SFC_INT_OP_DONE, 0, SFC_TIMEOUT_US);
++	writel(SFC_INT_OP_DONE, sfc->base + SFC_INT_CLEAR);
++	if (ret)
++		return ret;
++
++	if (len && op->data.dir == SPI_MEM_DATA_IN)
++		sd5116_sfc_read_buf(sfc, op->data.buf.in, len);
++
++	return 0;
++}
++
++static const struct spi_controller_mem_ops sd5116_sfc_mem_ops = {
++	.adjust_op_size = sd5116_sfc_adjust_op_size,
++	.supports_op = sd5116_sfc_supports_op,
++	.exec_op = sd5116_sfc_exec_op,
++};
++
++static int sd5116_sfc_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct spi_controller *ctlr;
++	struct sd5116_sfc *sfc;
++	struct clk *clk;
++
++	ctlr = devm_spi_alloc_host(dev, sizeof(*sfc));
++	if (!ctlr)
++		return -ENOMEM;
++
++	sfc = spi_controller_get_devdata(ctlr);
++
++	sfc->base = devm_platform_ioremap_resource_byname(pdev, "control");
++	if (IS_ERR(sfc->base))
++		return PTR_ERR(sfc->base);
++
++	clk = devm_clk_get_optional_enabled(dev, NULL);
++	if (IS_ERR(clk))
++		return dev_err_probe(dev, PTR_ERR(clk), "failed to get clock\n");
++
++	ctlr->num_chipselect = SFC_NUM_CS;
++	ctlr->mem_ops = &sd5116_sfc_mem_ops;
++	ctlr->dev.of_node = dev->of_node;
++
++	return devm_spi_register_controller(dev, ctlr);
++}
++
++static const struct of_device_id sd5116_sfc_of_match[] = {
++	{ .compatible = "hisilicon,sd5116-sfc" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sd5116_sfc_of_match);
++
++static struct platform_driver sd5116_sfc_driver = {
++	.probe = sd5116_sfc_probe,
++	.driver = {
++		.name = "sd5116-sfc",
++		.of_match_table = sd5116_sfc_of_match,
++	},
++};
++module_platform_driver(sd5116_sfc_driver);
++
++MODULE_AUTHOR("Mario Moura <mm@mariomoura.com>");
++MODULE_DESCRIPTION("HiSilicon SD5116 SPI flash controller driver");
++MODULE_LICENSE("GPL");
+--- /dev/null
++++ b/drivers/watchdog/sd5116_wdt.c
+@@ -0,0 +1,145 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HiSilicon SD5116 watchdog driver
++ *
++ * The watchdog lives in the system controller. The boot firmware starts it
++ * and there is no known way to stop it, so it is reported as running and
++ * the watchdog core keeps it alive until userspace takes over.
++ *
++ * Register usage was determined by observing the vendor firmware.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/delay.h>
++#include <linux/mfd/syscon.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++#include <linux/watchdog.h>
++
++#define SD5116_WDT_CFG		0x54
++#define SD5116_WDT_CFG_TIMEOUT	GENMASK(18, 10)	/* seconds - 1 */
++#define SD5116_WDT_FEED		0x70
++#define SD5116_WDT_FEED_KEY1	0x55aa5a5a
++#define SD5116_WDT_FEED_KEY2	0xaa55a5a5
++
++#define SD5116_WDT_MAX_TIMEOUT	512U
++#define SD5116_WDT_DEF_TIMEOUT	60
++
++struct sd5116_wdt {
++	struct watchdog_device wdd;
++	struct regmap *regmap;
++};
++
++static int sd5116_wdt_ping(struct watchdog_device *wdd)
++{
++	struct sd5116_wdt *wdt = watchdog_get_drvdata(wdd);
++	int ret;
++
++	ret = regmap_write(wdt->regmap, SD5116_WDT_FEED, SD5116_WDT_FEED_KEY1);
++	if (ret)
++		return ret;
++
++	return regmap_write(wdt->regmap, SD5116_WDT_FEED, SD5116_WDT_FEED_KEY2);
++}
++
++static int sd5116_wdt_set_timeout(struct watchdog_device *wdd,
++				  unsigned int timeout)
++{
++	struct sd5116_wdt *wdt = watchdog_get_drvdata(wdd);
++	unsigned int hw_timeout = min(timeout, SD5116_WDT_MAX_TIMEOUT);
++	int ret;
++
++	ret = regmap_update_bits(wdt->regmap, SD5116_WDT_CFG,
++				 SD5116_WDT_CFG_TIMEOUT,
++				 FIELD_PREP(SD5116_WDT_CFG_TIMEOUT, hw_timeout - 1));
++	if (ret)
++		return ret;
++
++	wdd->timeout = timeout;
++
++	return sd5116_wdt_ping(wdd);
++}
++
++static int sd5116_wdt_start(struct watchdog_device *wdd)
++{
++	return sd5116_wdt_set_timeout(wdd, wdd->timeout);
++}
++
++static int sd5116_wdt_restart(struct watchdog_device *wdd,
++			      unsigned long action, void *data)
++{
++	sd5116_wdt_set_timeout(wdd, wdd->min_timeout);
++	mdelay(5000);
++
++	return 0;
++}
++
++static const struct watchdog_info sd5116_wdt_info = {
++	.identity = "SD5116 Watchdog",
++	.options = WDIOF_SETTIMEOUT | WDIOF_KEEPALIVEPING | WDIOF_MAGICCLOSE,
++};
++
++static const struct watchdog_ops sd5116_wdt_ops = {
++	.owner = THIS_MODULE,
++	.start = sd5116_wdt_start,
++	.ping = sd5116_wdt_ping,
++	.set_timeout = sd5116_wdt_set_timeout,
++	.restart = sd5116_wdt_restart,
++};
++
++static int sd5116_wdt_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct watchdog_device *wdd;
++	struct sd5116_wdt *wdt;
++	int ret;
++
++	wdt = devm_kzalloc(dev, sizeof(*wdt), GFP_KERNEL);
++	if (!wdt)
++		return -ENOMEM;
++
++	wdt->regmap = syscon_node_to_regmap(dev->parent->of_node);
++	if (IS_ERR(wdt->regmap))
++		return dev_err_probe(dev, PTR_ERR(wdt->regmap),
++				     "failed to get system controller regmap\n");
++
++	wdd = &wdt->wdd;
++	wdd->info = &sd5116_wdt_info;
++	wdd->ops = &sd5116_wdt_ops;
++	wdd->parent = dev;
++	wdd->min_timeout = 1;
++	wdd->max_hw_heartbeat_ms = SD5116_WDT_MAX_TIMEOUT * 1000;
++	wdd->timeout = SD5116_WDT_DEF_TIMEOUT;
++	watchdog_init_timeout(wdd, 0, dev);
++	watchdog_set_drvdata(wdd, wdt);
++	watchdog_set_restart_priority(wdd, 128);
++
++	/* Started by the boot firmware and cannot be stopped */
++	ret = sd5116_wdt_start(wdd);
++	if (ret)
++		return ret;
++	set_bit(WDOG_HW_RUNNING, &wdd->status);
++
++	return devm_watchdog_register_device(dev, wdd);
++}
++
++static const struct of_device_id sd5116_wdt_of_match[] = {
++	{ .compatible = "hisilicon,sd5116-wdt" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sd5116_wdt_of_match);
++
++static struct platform_driver sd5116_wdt_driver = {
++	.probe = sd5116_wdt_probe,
++	.driver = {
++		.name = "sd5116-wdt",
++		.of_match_table = sd5116_wdt_of_match,
++	},
++};
++module_platform_driver(sd5116_wdt_driver);
++
++MODULE_AUTHOR("Mario Moura <mm@mariomoura.com>");
++MODULE_DESCRIPTION("HiSilicon SD5116 watchdog driver");
++MODULE_LICENSE("GPL");
+--- /dev/null
++++ b/include/dt-bindings/clock/hisilicon,sd5116-clock.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++
++#ifndef __DT_BINDINGS_CLOCK_HISILICON_SD5116_H
++#define __DT_BINDINGS_CLOCK_HISILICON_SD5116_H
++
++#define SD5116_CLK_I2C		0
++
++#endif
+--- /dev/null
++++ b/include/linux/dsa/sd5116.h
+@@ -0,0 +1,12 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _NET_DSA_SD5116_H
++#define _NET_DSA_SD5116_H
++
++/*
++ * The switch floods frames back to their ingress port, so frames from the
++ * CPU use their own VLAN per user port, just below the tag_8021q range,
++ * while the tag_8021q VLAN only reaches the CPU.
++ */
++#define SD5116_TX_VID(vid)	((vid) - 1024)
++
++#endif
+--- /dev/null
++++ b/net/dsa/tag_sd5116.c
+@@ -0,0 +1,61 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * HiSilicon SD5116 switch tag support
++ *
++ * The switch has no CPU tag. Each user port gets a tag_8021q standalone VLAN,
++ * which the switch adds on ingress of the user port, and a separate VLAN for
++ * frames from the CPU, which it strips on egress of the user port.
++ */
++
++#include <linux/dsa/8021q.h>
++#include <linux/dsa/sd5116.h>
++
++#include "tag.h"
++#include "tag_8021q.h"
++
++#define SD5116_8021Q_NAME "sd5116-8021q"
++
++static struct sk_buff *sd5116_xmit(struct sk_buff *skb,
++				   struct net_device *netdev)
++{
++	struct dsa_port *dp = dsa_user_to_port(netdev);
++
++	return dsa_8021q_xmit(skb, netdev, ETH_P_8021Q,
++			      SD5116_TX_VID(dsa_tag_8021q_standalone_vid(dp)));
++}
++
++static struct sk_buff *sd5116_rcv(struct sk_buff *skb,
++				  struct net_device *netdev)
++{
++	int src_port = -1, switch_id = -1, vbid = -1, vid = -1;
++
++	dsa_8021q_rcv(skb, &src_port, &switch_id, &vbid, &vid);
++
++	skb->dev = dsa_tag_8021q_find_user(netdev, src_port, switch_id,
++					   vid, vbid);
++	if (!skb->dev) {
++		dev_warn_ratelimited(&netdev->dev,
++				     "Couldn't decode source port\n");
++		kfree_skb(skb);
++		return NULL;
++	}
++
++	dsa_default_offload_fwd_mark(skb);
++
++	return skb;
++}
++
++static const struct dsa_device_ops sd5116_8021q_netdev_ops = {
++	.name			= SD5116_8021Q_NAME,
++	.proto			= DSA_TAG_PROTO_SD5116_8021Q,
++	.xmit			= sd5116_xmit,
++	.rcv			= sd5116_rcv,
++	.needed_headroom	= VLAN_HLEN,
++	.promisc_on_conduit	= true,
++};
++
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("DSA tag driver for HiSilicon SD5116 switch, using VLAN");
++MODULE_ALIAS_DSA_TAG_DRIVER(DSA_TAG_PROTO_SD5116_8021Q, SD5116_8021Q_NAME);
++
++module_dsa_tag_driver(sd5116_8021q_netdev_ops);

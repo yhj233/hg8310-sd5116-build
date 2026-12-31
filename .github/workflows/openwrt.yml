@@ -1,0 +1,120 @@
+name: Build OpenWrt for SD5116 HG8310
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'openwrt/**'
+      - '.github/workflows/openwrt.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  openwrt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            build-essential gawk unzip file python3-setuptools rsync \
+            libncurses-dev zlib1g-dev bison flex libssl-dev libelf-dev \
+            gperf swig time xsltproc libxml-parser-perl quilt \
+            wget curl perl git
+
+      - name: Clone OpenWrt master
+        run: |
+          git clone --depth 1 --branch master https://github.com/openwrt/openwrt.git openwrt-src
+          git -C openwrt-src log -1 --format='OpenWrt base: %H %ad %s'
+
+      - name: Apply SD5116 target and local packages
+        run: |
+          cp -r openwrt/target/linux/sd5116 openwrt-src/target/linux/sd5116
+          mkdir -p openwrt-src/package/utils
+          cp -r openwrt/package/utils/* openwrt-src/package/utils/
+          mkdir -p openwrt-src/target/linux/sd5116/base-files/etc/rc.d
+          ln -sf ../init.d/hg8310 openwrt-src/target/linux/sd5116/base-files/etc/rc.d/S12hg8310
+          chmod +x openwrt-src/target/linux/sd5116/base-files/etc/init.d/hg8310 \
+                   openwrt-src/target/linux/sd5116/base-files/etc/board.d/02_network
+          cp openwrt/seed.config openwrt-src/.config
+
+      - name: Configure (defconfig)
+        run: |
+          cd openwrt-src
+          make defconfig
+          echo "== target config =="
+          grep -E '^CONFIG_TARGET_(sd5116|ROOTFS|KERNEL|PROFILE)|^CONFIG_SOFT_FLOAT|^CONFIG_BUSYBOX_CONFIG_TELNETD|^CONFIG_PACKAGE_(sfc-tool|phy-patch|optic)=' .config | head -40
+          echo "== kernel version =="
+          cat target/linux/generic/kernel-6.18
+
+      - name: Build OpenWrt (toolchain + kernel + rootfs)
+        run: |
+          cd openwrt-src
+          set -o pipefail
+          make -j"$(nproc)" V=s 2>&1 | tee /tmp/build.log >/dev/null || {
+            echo "===== BUILD FAILED ====="
+            grep -nE "error:|Error [0-9]|undefined|No rule|No such file|cannot find|fatal:|recipe for target" /tmp/build.log | tail -80
+            echo "----- tail -----"
+            tail -100 /tmp/build.log
+            exit 1
+          }
+          echo "BUILD OK"
+          tail -5 /tmp/build.log
+
+      - name: Collect artifacts
+        run: |
+          cd openwrt-src
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          echo "== bin/targets =="
+          find bin/targets -maxdepth 4 -type f -exec ls -l {} \; | sort
+          cp -v bin/targets/sd5116/*/* "$GITHUB_WORKSPACE/out/" 2>/dev/null || true
+          Z=$(find build_dir -path '*arch/arm/boot/zImage' | head -1)
+          D=$(find build_dir -name 'sd5116-huawei-hg8310.dtb' | head -1)
+          echo "zImage=$Z"
+          echo "dtb=$D"
+          cp "$Z" "$GITHUB_WORKSPACE/out/zImage"
+          cp "$D" "$GITHUB_WORKSPACE/out/sd5116-huawei-hg8310.dtb"
+          cat "$Z" "$D" > "$GITHUB_WORKSPACE/out/zImage_dtb"
+          cp .config "$GITHUB_WORKSPACE/out/openwrt.config"
+          ls -la "$GITHUB_WORKSPACE/out"
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-build-log-${{ github.run_number }}
+          path: /tmp/build.log
+          if-no-files-found: ignore
+
+      - name: Upload artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-sd5116-${{ github.run_number }}
+          path: out/
+          if-no-files-found: error
+
+      - name: Publish rolling release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$GITHUB_WORKSPACE/out"
+          gh release view openwrt-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create openwrt-latest --repo "$GITHUB_REPOSITORY" \
+              --title "OpenWrt SD5116 HG8310 rolling build" \
+              --notes "Rolling OpenWrt (kernel 6.18) build for Huawei HG8310 / HiSilicon SD5116"
+          gh release upload openwrt-latest * --repo "$GITHUB_REPOSITORY" --clobber

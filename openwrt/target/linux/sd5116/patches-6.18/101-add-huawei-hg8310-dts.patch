@@ -1,0 +1,160 @@
+From: OpenWrt SD5116 port
+Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
+
+---
+--- a/arch/arm/boot/dts/hisilicon/Makefile
++++ b/arch/arm/boot/dts/hisilicon/Makefile
+@@ -11,3 +11,5 @@
+ 	hisi-x5hd2-dkb.dtb
+ dtb-$(CONFIG_ARCH_SD5203) += \
+ 	sd5203.dtb
++dtb-$(CONFIG_ARCH_SD5116) += \
++	sd5116-huawei-hg8310.dtb
+--- /dev/null
++++ b/arch/arm/boot/dts/hisilicon/sd5116-huawei-hg8310.dts
+@@ -0,0 +1,145 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
++/*
++ * Huawei EchoLife HG8310 GPON ONU (China Unicom CU, 2015)
++ * SD5116 / 31 MB RAM / 16 MB ST M25P128 SPI NOR / 1x GE LAN / HW-BOB-0012
++ * Based on sd5116-fiberhome-an5506-01a.dts by Mario Moura (2026).
++ */
++
++/dts-v1/;
++
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++#include <dt-bindings/leds/common.h>
++
++#include "sd5116.dtsi"
++
++/ {
++	model = "Huawei EchoLife HG8310";
++	compatible = "huawei,hg8310", "hisilicon,sd5116";
++
++	aliases {
++		serial1 = &uart1;
++	};
++
++	chosen {
++		stdout-path = "serial1:115200n8";
++		/* v8.10: single squashfs rootfs in flash (mtd6) */
++		bootargs = "console=ttyS1,115200 earlyprintk root=/dev/mtdblock6 rootfstype=squashfs rootwait";
++	};
++
++	/* Vendor bootargs: mem=31M */
++	memory@80000000 {
++		device_type = "memory";
++		reg = <0x80000000 0x1f00000>;
++	};
++};
++
++&i2c0 {
++	/* HW-BOB-0012 PON transceiver; SFF-style ID/diagnostics at 0x50/0x51 */
++	status = "okay";
++};
++
++&mdio {
++	status = "okay";
++
++	/* get testself: PHY[1]:OK!, PHY[2..6]:NoCheck */
++	ethphy0: ethernet-phy@1 {
++		reg = <1>;
++	};
++};
++
++&pie {
++	status = "okay";
++};
++
++&sfc {
++	status = "okay";
++
++	/* JEDEC 20 20 18 = ST M25P128, supported by drivers/mtd/spi-nor/micron-st.c */
++	flash@1 {
++		compatible = "jedec,spi-nor";
++		reg = <1>;
++		spi-max-frequency = <25000000>;
++
++		/*
++		 * v8.10 flash layout (single rootfs, no A/B, big /data):
++		 *   0x000000 startcode   256K  vendor startcode (RO, never touch)
++		 *   0x040000 bootA       256K  U-Boot (env offset patched -> 0xFC0000)
++		 *   0x080000 bootB       256K  identical U-Boot copy (startcode boots B first)
++		 *   0x0c0000 flashcfg    256K  vendor cfg
++		 *   0x100000 slave_param 256K  vendor params
++		 *   0x140000 kernelA       2M  whwh + uImage(trampoline+zImage_dtb)
++		 *   0x340000 rootfs         8M squashfs (xz), mounted ro (OpenWrt)
++		 *   0xb40000 data       4.5M jffs2, rw
++		 *   0xfc0000 reserved    256K  U-Boot env (patched offset)
++		 */
++		partitions {
++			compatible = "fixed-partitions";
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			partition@0 {
++				label = "startcode";
++				reg = <0x000000 0x040000>;
++				read-only;
++			};
++
++			partition@40000 {
++				label = "bootA";
++				reg = <0x040000 0x040000>;
++			};
++
++			partition@80000 {
++				label = "bootB";
++				reg = <0x080000 0x040000>;
++			};
++
++			partition@c0000 {
++				label = "flashcfg";
++				reg = <0x0c0000 0x040000>;
++			};
++
++			partition@100000 {
++				label = "slave_param";
++				reg = <0x100000 0x040000>;
++			};
++
++			partition@140000 {
++				label = "kernelA";
++				reg = <0x140000 0x300000>;
++			};
++
++			partition@440000 {
++				label = "rootfs";
++				reg = <0x440000 0x800000>;
++			};
++
++			partition@c40000 {
++				label = "data";
++				reg = <0xc40000 0x380000>;
++			};
++
++			partition@fc0000 {
++				label = "reserved";
++				reg = <0xfc0000 0x040000>;
++			};
++		};
++	};
++};
++
++&switch {
++	status = "okay";
++
++	ethernet-ports {
++		ethernet-port@8 {
++			reg = <8>;
++			label = "lan";
++			phy-handle = <&ethphy0>;
++			phy-mode = "gmii";
++		};
++	};
++};
++
++&uart1 {
++	status = "okay";
++};

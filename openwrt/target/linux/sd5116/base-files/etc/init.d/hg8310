@@ -1,0 +1,63 @@
+#!/bin/sh /etc/rc.common
+# HG8310 board bring-up (runs before network, START=12):
+#   - unlock SPI NOR (vendor U-Boot relocks it on every boot)
+#   - SD5116S built-in PHY firmware patch + switch rebind
+#   - mount persistent jffs2 /data (mtd7)
+#   - lab telnet root shell + watchdog feed
+
+START=12
+STOP=95
+USE_PROCD=1
+
+start_service() {
+	mkdir -p /var/log /var/run 2>/dev/null
+
+	# vendor U-Boot re-locks the SPI NOR at every boot ("SFC: protect ON !")
+	[ -x /usr/sbin/sfc_tool ] && /usr/sbin/sfc_tool unlock >/dev/null 2>&1
+
+	# WDT: widen timeout to 512s first (vendor leaves 30s)
+	[ -e /dev/mem ] && devmem 0x14880054 32 0x0007FC02 2>/dev/null
+
+	# SD5116S built-in PHY firmware download, then rebind the switch driver
+	if [ -x /usr/bin/phy_patch ]; then
+		patched=0
+		for a in 1 0 2 3 4 5; do
+			if /usr/bin/phy_patch $a; then
+				patched=1
+				break
+			fi
+		done
+		if [ "$patched" = "1" ]; then
+			echo 11000000.switch > /sys/bus/platform/drivers/sd5116-switch/unbind 2>/dev/null
+			sleep 1
+			echo 11000000.switch > /sys/bus/platform/drivers/sd5116-switch/bind 2>/dev/null
+			sleep 1
+		fi
+	fi
+
+	# persistent data partition: JFFS2 on mtd7 ("data")
+	if ! mount -t jffs2 mtd:data /data 2>/dev/null; then
+		flash_eraseall -j /dev/mtd7 2>/dev/null
+		mount -t jffs2 mtd:data /data 2>/dev/null
+	fi
+
+	# lab telnet root shell (no password, LAN only)
+	if [ -x /usr/sbin/telnetd ]; then
+		/usr/sbin/telnetd -l /bin/sh 2>/dev/null
+	fi
+
+	# feed the (un-stoppable) vendor watchdog in the background
+	(
+		while true; do
+			devmem 0x14880070 32 0x55AA5A5A 2>/dev/null
+			devmem 0x14880070 32 0xAA55A5A5 2>/dev/null
+			sleep 20
+		done
+	) >/dev/null 2>&1 &
+
+	echo "hg8310: unlock+phy_patch+jffs2+telnetd done" > /dev/kmsg 2>/dev/null
+}
+
+stop_service() {
+	:
+}
