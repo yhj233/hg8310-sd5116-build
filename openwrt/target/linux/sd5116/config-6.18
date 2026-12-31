@@ -21,6 +21,11 @@ CONFIG_SPI_SD5116_SFC=y
 CONFIG_JFFS2_FS=y
 CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_XZ=y
+# OpenWrt generic config sets CONFIG_EXPERT=y and disables all XZ BCJ
+# filters, but mksquashfs builds the rootfs with the ARM BCJ filter
+# (xz filter id 0x7).  Without XZ_DEC_ARM every data block fails with
+# "xz decompression failed" (metadata blocks have no BCJ and still work).
+CONFIG_XZ_DEC_ARM=y
 CONFIG_NET=y
 CONFIG_INET=y
 CONFIG_NET_DSA=y
