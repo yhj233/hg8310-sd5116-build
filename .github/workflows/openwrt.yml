@@ -80,6 +80,9 @@ jobs:
           perl scripts/kconfig.pl "m+" "+" /tmp/cfg.target /dev/null /tmp/cfg.override > /tmp/cfg.set
           cp /tmp/cfg.set "$KDIR/.config"
           make -C "$KDIR" ARCH=arm olddefconfig
+          echo "== kernel endian =="
+          grep -E 'CPU_(BIG|LITTLE)_ENDIAN|CPU_ENDIAN_BE' "$KDIR/.config" || true
+          grep -q '^CONFIG_CPU_LITTLE_ENDIAN=y' "$KDIR/.config" || { echo "FATAL: kernel config is not little-endian (userland is LE arm_cortex-a9_musl)"; exit 1; }
           python3 - "$KDIR/.config" /tmp/cfg.set "target/linux/sd5116/config-6.18" <<'PY'
           import sys, re
           new = open(sys.argv[1]).read().splitlines()
@@ -128,6 +131,8 @@ jobs:
           cp "$D" "$GITHUB_WORKSPACE/out/sd5116-huawei-hg8310.dtb"
           cat "$Z" "$D" > "$GITHUB_WORKSPACE/out/zImage_dtb"
           cp .config "$GITHUB_WORKSPACE/out/openwrt.config"
+          KC=$(find build_dir -path '*linux-6.18.71/.config' | head -1)
+          [ -n "$KC" ] && cp "$KC" "$GITHUB_WORKSPACE/out/kernel.config"
           ls -la "$GITHUB_WORKSPACE/out"
 
       - name: Upload build log on failure

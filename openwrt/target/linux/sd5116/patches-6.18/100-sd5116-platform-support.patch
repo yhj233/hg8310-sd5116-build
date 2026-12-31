@@ -2022,16 +2022,16 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
 +	unsigned int i, j;
 +
 +	/*
-+	 * DATABUF is a big-endian word register: the first SPI byte sits in
-+	 * bits 31:24.  Use __raw_* so no le32_to_cpu/cpu_to_le32 byte swap is
-+	 * applied (this kernel runs big-endian, so readl/writel would swap the
-+	 * data bytes and turn RDID 20 20 18 into 00 18 20 20).
++	 * DATABUF is a little-endian word register: the first SPI byte sits
++	 * in bits 7:0.  The kernel is little-endian (CONFIG_CPU_LITTLE_ENDIAN,
++	 * matching the LE OpenWrt userland), so readl/writel are plain 32-bit
++	 * accesses and reproduce the vendor driver's memcpy byte layout.
 +	 */
 +	for (i = 0; i < len; i += 4) {
 +		u32 word = 0;
 +		for (j = 0; j < min(4U, len - i); j++)
-+			word |= (u32)buf[i + j] << (24 - 8 * j);
-+		__raw_writel(word, sfc->base + SFC_CMD_DATABUF + i);
++			word |= (u32)buf[i + j] << (8 * j);
++		writel(word, sfc->base + SFC_CMD_DATABUF + i);
 +	}
 +}
 +
@@ -2041,9 +2041,9 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
 +	unsigned int i, j;
 +
 +	for (i = 0; i < len; i += 4) {
-+		u32 word = __raw_readl(sfc->base + SFC_CMD_DATABUF + i);
++		u32 word = readl(sfc->base + SFC_CMD_DATABUF + i);
 +		for (j = 0; j < min(4U, len - i); j++)
-+			buf[i + j] = word >> (24 - 8 * j);
++			buf[i + j] = word >> (8 * j);
 +	}
 +}
 +
