@@ -1941,7 +1941,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
 +MODULE_LICENSE("GPL");
 --- /dev/null
 +++ b/drivers/spi/spi-sd5116-sfc.c
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,204 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HiSilicon SD5116 SPI flash controller (SFC300) driver
