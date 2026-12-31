@@ -20,6 +20,10 @@ CONFIG_MTD=y
 CONFIG_MTD_BLOCK=y
 CONFIG_MTD_SPI_NOR=y
 # CONFIG_MTD_SPI_NOR_USE_4K_SECTORS is not set
+# U-Boot sets "SFC: protect ON !" on every boot (controller protect bit +
+# SR1=0x9c BP bits); the SFC driver clears both at probe, and spi-nor's
+# own unlock_all is enabled as a second line of defence.
+CONFIG_MTD_SPI_NOR_SWP_DISABLE=y
 CONFIG_SPI=y
 CONFIG_SPI_MEM=y
 CONFIG_SPI_SD5116_SFC=y
