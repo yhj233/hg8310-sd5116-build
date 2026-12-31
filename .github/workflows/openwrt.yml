@@ -83,6 +83,9 @@ jobs:
           echo "== kernel endian =="
           grep -E 'CPU_(BIG|LITTLE)_ENDIAN|CPU_ENDIAN_BE' "$KDIR/.config" || true
           grep -q '^CONFIG_CPU_LITTLE_ENDIAN=y' "$KDIR/.config" || { echo "FATAL: kernel config is not little-endian (userland is LE arm_cortex-a9_musl)"; exit 1; }
+          echo "== devmem =="
+          grep -E 'DEVMEM' "$KDIR/.config" || true
+          grep -q '^CONFIG_DEVMEM=y' "$KDIR/.config" || { echo "FATAL: CONFIG_DEVMEM is not set (OpenWrt CONFIG_KERNEL_DEVMEM defaults to n and its awk override clobbers target config; phy_patch/sfc_tool/devmem need /dev/mem)"; exit 1; }
           python3 - "$KDIR/.config" /tmp/cfg.set "target/linux/sd5116/config-6.18" <<'PY'
           import sys, re
           new = open(sys.argv[1]).read().splitlines()
