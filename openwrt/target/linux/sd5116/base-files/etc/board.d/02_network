@@ -8,8 +8,12 @@ board_config_update
 case "$(board_name)" in
 huawei,hg8310|*)
 	ucidef_set_interface_lan "lan" "static"
-	uci -q set network.lan.ipaddr='192.168.1.10'
-	uci -q set network.lan.netmask='255.255.255.0'
+	json_select network
+	json_select lan
+	json_add_string ipaddr "192.168.1.10"
+	json_add_string netmask "255.255.255.0"
+	json_select ..
+	json_select ..
 	;;
 esac
 

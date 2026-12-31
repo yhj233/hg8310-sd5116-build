@@ -85,7 +85,7 @@ Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
 +		 *   0x100000 slave_param 256K  vendor params
 +		 *   0x140000 kernelA       2M  whwh + uImage(trampoline+zImage_dtb)
 +		 *   0x340000 rootfs         8M squashfs (xz), mounted ro (OpenWrt)
-+		 *   0xb40000 data       4.5M jffs2, rw
++		 *   0xb40000 data         4.5M jffs2, rw
 +		 *   0xfc0000 reserved    256K  U-Boot env (patched offset)
 +		 */
 +		partitions {
@@ -121,17 +121,17 @@ Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
 +
 +			partition@140000 {
 +				label = "kernelA";
-+				reg = <0x140000 0x300000>;
++				reg = <0x140000 0x200000>;
 +			};
 +
-+			partition@440000 {
++			partition@340000 {
 +				label = "rootfs";
-+				reg = <0x440000 0x800000>;
++				reg = <0x340000 0x800000>;
 +			};
 +
-+			partition@c40000 {
++			partition@b40000 {
 +				label = "data";
-+				reg = <0xc40000 0x380000>;
++				reg = <0xb40000 0x480000>;
 +			};
 +
 +			partition@fc0000 {

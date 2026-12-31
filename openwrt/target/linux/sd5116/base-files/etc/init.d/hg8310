@@ -2,21 +2,25 @@
 # HG8310 board bring-up (runs before network, START=12):
 #   - unlock SPI NOR (vendor U-Boot relocks it on every boot)
 #   - SD5116S built-in PHY firmware patch + switch rebind
-#   - mount persistent jffs2 /data (mtd7)
+#   - mount persistent jffs2 /data (partition labelled "data", 4.5MB @0xb40000)
 #   - lab telnet root shell + watchdog feed
+#
+# NOTE: OpenWrt runtime differences vs the self-built v8.14 rootfs:
+#   - stock busybox has no devmem/flash_eraseall -> enable both in seed.config
+#   - partition table now: mtd6=rootfs 8M @0x340000, mtd7=data 4.5M @0xb40000
+#   - plain rc.common script (no procd instance needed)
 
 START=12
 STOP=95
-USE_PROCD=1
 
-start_service() {
-	mkdir -p /var/log /var/run 2>/dev/null
+start() {
+	mkdir -p /var/log /var/run /data 2>/dev/null
 
 	# vendor U-Boot re-locks the SPI NOR at every boot ("SFC: protect ON !")
 	[ -x /usr/sbin/sfc_tool ] && /usr/sbin/sfc_tool unlock >/dev/null 2>&1
 
 	# WDT: widen timeout to 512s first (vendor leaves 30s)
-	[ -e /dev/mem ] && devmem 0x14880054 32 0x0007FC02 2>/dev/null
+	command -v devmem >/dev/null 2>&1 && devmem 0x14880054 32 0x0007FC02 2>/dev/null
 
 	# SD5116S built-in PHY firmware download, then rebind the switch driver
 	if [ -x /usr/bin/phy_patch ]; then
@@ -35,10 +39,25 @@ start_service() {
 		fi
 	fi
 
-	# persistent data partition: JFFS2 on mtd7 ("data")
-	if ! mount -t jffs2 mtd:data /data 2>/dev/null; then
-		flash_eraseall -j /dev/mtd7 2>/dev/null
-		mount -t jffs2 mtd:data /data 2>/dev/null
+	# persistent data partition: JFFS2 on the partition labelled "data"
+	# (kernel mtdsplit inserts "rootfs_data" right after mtd6 "rootfs", so the
+	#  "data" partition index is dynamic -> look it up by label, never hardcode)
+	dblk=/dev/mtdblock8
+	ddev=/dev/mtd8
+	for nm in /sys/class/mtd/mtd*/name; do
+		[ -r "$nm" ] || continue
+		lab=$(cat "$nm" 2>/dev/null)
+		if [ "$lab" = "data" ]; then
+			idx=${nm#/sys/class/mtd/mtd}
+			idx=${idx%/name}
+			dblk=/dev/mtdblock$idx
+			ddev=/dev/mtd$idx
+			break
+		fi
+	done
+	if ! mount -t jffs2 "$dblk" /data 2>/dev/null; then
+		mtd erase data >/dev/null 2>&1 || flash_eraseall -j "$ddev" >/dev/null 2>&1
+		mount -t jffs2 "$dblk" /data 2>/dev/null
 	fi
 
 	# lab telnet root shell (no password, LAN only)
@@ -58,6 +77,6 @@ start_service() {
 	echo "hg8310: unlock+phy_patch+jffs2+telnetd done" > /dev/kmsg 2>/dev/null
 }
 
-stop_service() {
+stop() {
 	:
 }
