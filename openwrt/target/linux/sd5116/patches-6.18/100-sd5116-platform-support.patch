@@ -2019,25 +2019,25 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support
 +static void sd5116_sfc_write_buf(struct sd5116_sfc *sfc, const u8 *buf,
 +				 unsigned int len)
 +{
-+	unsigned int i;
-+	u32 val;
++	unsigned int i, j;
 +
 +	for (i = 0; i < len; i += 4) {
-+		val = 0;
-+		memcpy(&val, buf + i, min(4U, len - i));
-+		writel(val, sfc->base + SFC_CMD_DATABUF + i);
++		u32 word = 0;
++		for (j = 0; j < min(4U, len - i); j++)
++			word |= (u32)buf[i + j] << (24 - 8 * j);
++		writel(word, sfc->base + SFC_CMD_DATABUF + i);
 +	}
 +}
 +
 +static void sd5116_sfc_read_buf(struct sd5116_sfc *sfc, u8 *buf,
 +				unsigned int len)
 +{
-+	unsigned int i;
-+	u32 val;
++	unsigned int i, j;
 +
 +	for (i = 0; i < len; i += 4) {
-+		val = readl(sfc->base + SFC_CMD_DATABUF + i);
-+		memcpy(buf + i, &val, min(4U, len - i));
++		u32 word = readl(sfc->base + SFC_CMD_DATABUF + i);
++		for (j = 0; j < min(4U, len - i); j++)
++			buf[i + j] = word >> (24 - 8 * j);
 +	}
 +}
 +
