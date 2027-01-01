@@ -119,6 +119,28 @@ jobs:
           for l in add[:200]:
               print("  ", l)
           PY
+          # The manual olddefconfig above only validates.  During the real build
+          # Kernel/Configure/Default regenerates .config.set from .config.target,
+          # where OpenWrt's promptless def_bool IPV6=y re-adds CONFIG_IPV6=y and
+          # generic config's LOG_BUF_SHIFT=17 wins over config-6.18.  Enforce the
+          # two 32MB-diet values after .config.set is produced, on every build.
+          python3 - <<'PY'
+          p = "include/kernel-defaults.mk"
+          s = open(p, encoding="utf-8", newline="").read()
+          needle = "\t$(SCRIPT_DIR)/kconfig.pl 'm+' '+' $(LINUX_DIR)/.config.target /dev/null $(LINUX_DIR)/.config.override > $(LINUX_DIR)/.config.set\n\t$(call Kernel/SetNoInitramfs)\n"
+          if "CONFIG_LOG_BUF_SHIFT=15\\n' >> $(LINUX_DIR)/.config.set" not in s:
+              assert needle in s, "kernel-defaults.mk Kernel/Configure needle not found"
+              extra = (
+                  "\tsed -i -e '/^CONFIG_IPV6=/d' -e '/^CONFIG_LOG_BUF_SHIFT=/d' $(LINUX_DIR)/.config.set\n"
+                  "\tprintf '# CONFIG_IPV6 is not set\\nCONFIG_LOG_BUF_SHIFT=15\\n' >> $(LINUX_DIR)/.config.set\n"
+              )
+              s = s.replace(needle, needle + extra, 1)
+              open(p, "w", encoding="utf-8", newline="").write(s)
+              print("patched kernel-defaults.mk: force CONFIG_IPV6=n + CONFIG_LOG_BUF_SHIFT=15 into .config.set")
+          else:
+              print("kernel-defaults.mk already patched")
+          PY
+          grep -n "CONFIG_LOG_BUF_SHIFT=15" include/kernel-defaults.mk
           echo "== [auto-config] done =="
 
       - name: Build OpenWrt (toolchain + kernel + rootfs)
