@@ -245,7 +245,7 @@ jobs:
           grep -q '^CONFIG_DEVMEM=y' "$KDIR/.config" || { echo "FATAL: final kernel .config DEVMEM != y"; exit 1; }
 
       - name: Save host tools cache
-        if: success() && steps.cache-host.outputs.cache-hit != 'true'
+        if: always() && steps.cache-host.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -254,7 +254,7 @@ jobs:
           key: owrt2102-host-20270101
 
       - name: Save toolchain cache
-        if: success() && steps.cache-toolchain.outputs.cache-hit != 'true'
+        if: always() && steps.cache-toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -263,7 +263,7 @@ jobs:
           key: owrt2102-toolchain-20270101
 
       - name: Save downloads cache
-        if: success() && steps.cache-dl.outputs.cache-hit != 'true'
+        if: always() && steps.cache-dl.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: openwrt-src/dl
