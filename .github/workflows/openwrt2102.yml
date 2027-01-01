@@ -276,6 +276,9 @@ jobs:
           echo "== bin/targets =="
           find bin/targets -maxdepth 4 -type f -exec ls -l {} \; | sort
           cp -v bin/targets/sd5116/*/* "$GITHUB_WORKSPACE/out/" 2>/dev/null || true
+          # OpenWrt writes lowercase sha256sums; our SHA256SUMS differs only by case and
+          # gh release upload treats asset names case-insensitively (HTTP 422 duplicate).
+          rm -f "$GITHUB_WORKSPACE/out/sha256sums"
           Z=$(find build_dir -path '*arch/arm/boot/zImage' | head -1)
           D=$(find build_dir -name 'sd5116-huawei-hg8310.dtb' | head -1)
           echo "zImage=$Z"
