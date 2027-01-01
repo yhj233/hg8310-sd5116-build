@@ -81,7 +81,9 @@ jobs:
           cp -r openwrt/package/utils/* openwrt-src/package/utils/
           mkdir -p openwrt-src/target/linux/sd5116/base-files/etc/rc.d
           ln -sf ../init.d/hg8310 openwrt-src/target/linux/sd5116/base-files/etc/rc.d/S12hg8310
+          ln -sf ../init.d/phyforce openwrt-src/target/linux/sd5116/base-files/etc/rc.d/S99phyforce
           chmod +x openwrt-src/target/linux/sd5116/base-files/etc/init.d/hg8310 \
+                   openwrt-src/target/linux/sd5116/base-files/etc/init.d/phyforce \
                    openwrt-src/target/linux/sd5116/base-files/etc/board.d/02_network
           cp openwrt/seed.config openwrt-src/.config
 
@@ -249,8 +251,12 @@ jobs:
           cp "$D" "$GITHUB_WORKSPACE/out/sd5116-huawei-hg8310.dtb"
           cat "$Z" "$D" > "$GITHUB_WORKSPACE/out/zImage_dtb"
           cp .config "$GITHUB_WORKSPACE/out/openwrt.config"
-          KC=$(find build_dir -path '*linux-6.18.71/.config' | head -1)
-          [ -n "$KC" ] && cp "$KC" "$GITHUB_WORKSPACE/out/kernel.config"
+          echo "== .config candidates under build_dir =="
+          find build_dir -path '*linux-6.18.71/.config' || true
+          KDIR=$(ls -d build_dir/target-*/linux-sd5116_generic/linux-6.18.71 | head -1)
+          echo "KDIR=$KDIR"
+          [ -n "$KDIR" ] && cp "$KDIR/.config" "$GITHUB_WORKSPACE/out/kernel.config"
+          grep -nE '^CONFIG_(LOG_BUF_SHIFT|IPV6)=|^# CONFIG_(IPV6|NETFILTER|PPP) is not set' "$GITHUB_WORKSPACE/out/kernel.config" || true
           ls -la "$GITHUB_WORKSPACE/out"
 
       - name: Upload build log on failure
