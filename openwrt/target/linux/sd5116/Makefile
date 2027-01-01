@@ -22,6 +22,11 @@ endef
 
 include $(INCLUDE_DIR)/target.mk
 
+# 32 MB RAM: DEFAULT_PACKAGES.router pulls in firewall4/nftables/odhcpd/ppp/ustp.
+# A plain "# CONFIG_PACKAGE_x is not set" in seed.config is discarded by
+# `make defconfig`, so strip them from the default list itself.
+DEFAULT_PACKAGES := $(filter-out firewall4 nftables kmod-nft-offload odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe ustp,$(DEFAULT_PACKAGES))
+
 DEFAULT_PACKAGES += sfc-tool phy-patch optic
 
 $(eval $(call BuildTarget))
