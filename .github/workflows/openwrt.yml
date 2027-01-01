@@ -57,6 +57,13 @@ jobs:
           make defconfig
           echo "== target config =="
           grep -E '^CONFIG_TARGET_(sd5116|ROOTFS|KERNEL|PROFILE)|^CONFIG_SOFT_FLOAT|^CONFIG_BUSYBOX_CONFIG_TELNETD|^CONFIG_PACKAGE_(sfc-tool|phy-patch|optic)=' .config | head -40
+          echo "== package diet (32MB RAM: no firewall4/odhcpd/ppp) =="
+          grep -E 'CONFIG_PACKAGE_(firewall4|odhcpd|odhcp6c|ppp)|CONFIG_KERNEL_(IPV6|MPTCP)' .config | head -30 || true
+          for p in firewall4 odhcpd-ipv6only ppp; do
+            if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then echo "FATAL: package ${p} still enabled in .config"; exit 1; fi
+          done
+          grep -q '^# CONFIG_KERNEL_IPV6 is not set' .config || { echo "FATAL: CONFIG_KERNEL_IPV6 not n in .config (seed.config ignored?)"; exit 1; }
+          grep -q '^# CONFIG_KERNEL_MPTCP is not set' .config || { echo "FATAL: CONFIG_KERNEL_MPTCP not n in .config"; exit 1; }
           echo "== kernel version =="
           cat target/linux/generic/kernel-6.18
 
@@ -86,6 +93,12 @@ jobs:
           echo "== devmem =="
           grep -E 'DEVMEM' "$KDIR/.config" || true
           grep -q '^CONFIG_DEVMEM=y' "$KDIR/.config" || { echo "FATAL: CONFIG_DEVMEM is not set (OpenWrt CONFIG_KERNEL_DEVMEM defaults to n and its awk override clobbers target config; phy_patch/sfc_tool/devmem need /dev/mem)"; exit 1; }
+          echo "== kernel diet =="
+          grep -E 'CONFIG_(IPV6|NETFILTER|PPP) |CONFIG_LOG_BUF_SHIFT|# CONFIG_(IPV6|NETFILTER|PPP) is not set' "$KDIR/.config" | head -30 || true
+          grep -q '^# CONFIG_IPV6 is not set' "$KDIR/.config" || { echo "FATAL: CONFIG_IPV6 still enabled"; exit 1; }
+          grep -q '^# CONFIG_NETFILTER is not set' "$KDIR/.config" || { echo "FATAL: CONFIG_NETFILTER still enabled"; exit 1; }
+          grep -q '^# CONFIG_PPP is not set' "$KDIR/.config" || { echo "FATAL: CONFIG_PPP still enabled"; exit 1; }
+          grep -q '^CONFIG_LOG_BUF_SHIFT=15' "$KDIR/.config" || { echo "FATAL: CONFIG_LOG_BUF_SHIFT is not 15"; exit 1; }
           python3 - "$KDIR/.config" /tmp/cfg.set "target/linux/sd5116/config-6.18" <<'PY'
           import sys, re
           new = open(sys.argv[1]).read().splitlines()

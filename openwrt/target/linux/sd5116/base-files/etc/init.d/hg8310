@@ -37,6 +37,12 @@ start() {
 			sleep 1
 			echo 11000000.switch > /sys/bus/platform/drivers/sd5116-switch/bind 2>/dev/null
 			sleep 1
+			# SD5116S built-in PHY after the vendor patch leaves autoneg
+			# unresolved: phylink reports 10Mbps/Half (or a bogus
+			# 1Gbps/Full), LAN is dead.  Force 100M full (BMCR=0x2100,
+			# MDIO cmd = phy1/reg0/write at 0x14600004) -> stable 100M.
+			command -v devmem >/dev/null 2>&1 && devmem 0x14600004 32 0x02100007 2>/dev/null
+			sleep 2
 		fi
 	fi
 
