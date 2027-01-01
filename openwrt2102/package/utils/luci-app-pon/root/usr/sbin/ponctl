@@ -12,6 +12,7 @@
 #   loid_password  LOID password
 #   omci           1/0   accept OLT OMCI provisioning (not implemented yet)
 #   vlan           internet VLAN id (0 = untagged)
+#   vlan_prio      internet VLAN 802.1p priority (0..7)
 #
 # NOTE: PLOAM registration and OMCI provisioning are NOT implemented yet.
 #       'apply' validates + commits the parameters and reports that they
@@ -38,9 +39,10 @@ show_secret() {
 }
 
 do_status() {
-	local en mode sn pwd loid loidpwd vlan omci
+	local en mode sn pwd loid loidpwd vlan prio omci
 	en=$(cfg enabled); mode=$(cfg sn_mode); sn=$(cfg sn); pwd=$(cfg password)
 	loid=$(cfg loid); loidpwd=$(cfg loid_password); vlan=$(cfg vlan); omci=$(cfg omci)
+	prio=$(cfg vlan_prio)
 
 	echo "== PON configuration (/etc/config/pon) =="
 	printf "  %-14s %s\n" "enabled" "${en:-0}"
@@ -51,6 +53,7 @@ do_status() {
 	printf "  %-14s %s\n" "LOID password" "$(show_secret "$loidpwd")"
 	printf "  %-14s %s\n" "OMCI" "${omci:-0}"
 	printf "  %-14s %s\n" "internet VLAN" "${vlan:-0}"
+	printf "  %-14s %s\n" "VLAN priority" "${prio:-0}"
 	echo
 	echo "== PON BOB / optical module (SFF-8472 A0/A2) =="
 	if command -v optic >/dev/null 2>&1; then
@@ -108,6 +111,20 @@ do_validate() {
 	loid|loid_password)
 		[ -n "$(cfg loid)" ] || { echo "ponctl: sn_mode=$mode needs option loid"; n=1; } ;;
 	esac
+	local vlan prio
+	vlan=$(cfg vlan); prio=$(cfg vlan_prio)
+	if [ -n "$vlan" ]; then
+		case "$vlan" in
+		''|*[!0-9]*) echo "ponctl: vlan must be 0..4094"; n=1 ;;
+		*) [ "$vlan" -le 4094 ] || { echo "ponctl: vlan must be 0..4094"; n=1; } ;;
+		esac
+	fi
+	if [ -n "$prio" ]; then
+		case "$prio" in
+		''|*[!0-9]*) echo "ponctl: vlan_prio must be 0..7"; n=1 ;;
+		*) [ "$prio" -le 7 ] || { echo "ponctl: vlan_prio must be 0..7"; n=1; } ;;
+		esac
+	fi
 	return $n
 }
 
@@ -142,7 +159,7 @@ status)
 apply)
 	do_validate || exit 1
 	uci -q commit "$CONF" || { echo "ponctl: uci commit failed"; exit 1; }
-	logger -t ponctl "apply: enabled=$(cfg enabled) mode=$(cfg sn_mode) sn=$(cfg sn) loid=$(cfg loid) vlan=$(cfg vlan)"
+	logger -t ponctl "apply: enabled=$(cfg enabled) mode=$(cfg sn_mode) sn=$(cfg sn) loid=$(cfg loid) vlan=$(cfg vlan) prio=$(cfg vlan_prio)"
 	echo "ponctl: settings saved (mode=$(cfg sn_mode)). PLOAM registration / OMCI are not implemented yet: these values are stored only and not sent to the OLT."
 	;;
 reinit)

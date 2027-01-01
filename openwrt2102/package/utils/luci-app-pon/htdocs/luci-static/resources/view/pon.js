@@ -82,7 +82,7 @@ return view.extend({
 		o.value('sn_password', _('SN + PLOAM password'));
 		o.value('loid', _('LOID'));
 		o.value('loid_password', _('LOID + password'));
-		o.default = 'sn';
+		o.default = 'loid_password';
 
 		o = s.option(form.Value, 'sn', _('GPON serial number'));
 		o.depends('sn_mode', 'sn');
@@ -110,9 +110,16 @@ return view.extend({
 		o.description = _('Accept OLT provisioning through OMCI (stack not implemented yet).');
 
 		o = s.option(form.Value, 'vlan', _('Internet VLAN'));
-		o.datatype = 'uinteger';
-		o.placeholder = '0';
+		o.datatype = 'range(0,4094)';
+		o.default = '88';
+		o.placeholder = '88';
 		o.description = _('VLAN ID of the internet service (0 = untagged); kept for the future GEM/OMCI mapping.');
+
+		o = s.option(form.ListValue, 'vlan_prio', _('VLAN 802.1p priority'));
+		o.value('0', '0'); o.value('1', '1'); o.value('2', '2'); o.value('3', '3');
+		o.value('4', '4'); o.value('5', '5'); o.value('6', '6'); o.value('7', '7');
+		o.default = '0';
+		o.description = _('802.1p priority of the internet VLAN (used when the OMCI/GEM mapping is implemented).');
 
 		return m.render().then(L.bind(function(node) {
 			node.insertBefore(statusSection, node.firstChild);

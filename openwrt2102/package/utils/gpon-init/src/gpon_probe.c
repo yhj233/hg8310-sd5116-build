@@ -284,7 +284,164 @@ static int cmd_sta(void)
 	       *R(UGTC_SYS + 0x20), *R(UGTC_SYS + 0x24), *R(UGTC_SYS + 0xe8));
 	printf("     DGTC_SYS[04]=%08x [78]=%08x [80]=%08x [c8]=%08x\n",
 	       *R(DGTC_SYS + 4), *R(DGTC_SYS + 0x78), *R(DGTC_SYS + 0x80), *R(DGTC_SYS + 0xc8));
+	printf("     PLOAM: DGTC_SYS[00]=%08x (rx_pending=bit0) UGTC_SYS[18]=%08x (tx_busy=bit0)\n",
+	       *R(DGTC_SYS + 0), *R(UGTC_SYS + 0x18));
 	return 0;
+}
+
+/*
+ * PLOAM register interface, reconstructed from hi_gpon.ko:
+ *   hi_kernel_dp_gpon_up_ploam_send()  (UGTC_SYS 0x14080000)
+ *   hi_kernel_dp_gpon_dn_ploam_rx_process() (DGTC_SYS 0x140a0000, g_dp_spec >= 4)
+ *
+ * Upstream: 12-byte PLOAM msg is loaded into UGTC_SYS+0x08/+0x0c/+0x10 as three
+ *   big-endian words; UGTC_SYS+0x14 bits[1:0] = mode (0 -> bit2 is set instead);
+ *   UGTC_SYS+0x28 |= 1; UGTC_SYS+0x18 |= 1 starts the send.  bit0 of +0x18 is
+ *   "tx in progress" and is what hi_kernel_dp_gpon_up_ploam_ready() reports.
+ *   If it is still set when sending, the vendor code pulses +0x1c bit0 and
+ *   clears +0x14 bit2 before loading a new message.
+ * Downstream: DGTC_SYS+0x00 bit0 = message pending; the 12 bytes sit in
+ *   DGTC_SYS+0x1c/+0x20/+0x24 (big-endian words); writing +0x00 back with
+ *   bit0 cleared pops one message; up to 24 messages are drained per call.
+ */
+static uint32_t be_get(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+static void be_put(uint8_t *p, uint32_t v)
+{
+	p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v;
+}
+
+static int ploam_rx_one(uint8_t m[12])
+{
+	volatile uint32_t *d = R(DGTC_SYS);
+	uint32_t st = d[0];
+	if (!(st & 1u))
+		return 0;
+	be_put(m + 0, d[0x1c / 4]);
+	be_put(m + 4, d[0x20 / 4]);
+	be_put(m + 8, d[0x24 / 4]);
+	d[0] = st & ~1u;
+	return 1;
+}
+
+static int ploam_tx(const uint8_t m[12], unsigned mode, int force)
+{
+	volatile uint32_t *s = R(UGTC_SYS);
+	uint32_t v;
+	if (mode > 3)
+		return -1;
+	if (s[0x18 / 4] & 1u) {
+		if (!force)
+			return -2;
+		s[0x1c / 4] |= 1u;
+		s[0x1c / 4] &= ~1u;
+		s[0x14 / 4] &= ~4u;
+	}
+	v = s[0x14 / 4] & ~7u;
+	v |= (mode == 0) ? 4u : mode;
+	s[0x14 / 4] = v;
+	s[0x28 / 4] |= 1u;
+	s[0x08 / 4] = be_get(m + 0);
+	s[0x0c / 4] = be_get(m + 4);
+	s[0x10 / 4] = be_get(m + 8);
+	s[0x18 / 4] |= 1u;
+	return 0;
+}
+
+static int ploam_reset(void)
+{
+	volatile uint32_t *s = R(UGTC_SYS);
+	s[0x1c / 4] |= 1u;
+	s[0x1c / 4] &= ~1u;
+	s[0x14 / 4] &= ~4u;
+	return 0;
+}
+
+static int hex2bin(const char *s, uint8_t *out, int max)
+{
+	int n = 0;
+	while (*s && n < max) {
+		while (*s == ' ' || *s == ':' || *s == '-')
+			s++;
+		if (!*s || !s[1])
+			break;
+		char b[3] = { s[0], s[1], 0 };
+		char *end;
+		unsigned long v = strtoul(b, &end, 16);
+		if (*end)
+			return -1;
+		out[n++] = (uint8_t)v;
+		s += 2;
+	}
+	return n;
+}
+
+static int cmd_ploam(int argc, char **argv)
+{
+	if (argc >= 3 && !strcmp(argv[2], "rx")) {
+		int max = argc >= 4 ? atoi(argv[3]) : 24, n = 0;
+		uint8_t m[12];
+		while (n < max && ploam_rx_one(m)) {
+			printf("rx[%d]: ", n);
+			for (int i = 0; i < 12; i++)
+				printf("%02x", m[i]);
+			printf("\n");
+			n++;
+		}
+		printf("ploam rx: %d message(s), DGTC_SYS[0]=%08x\n", n, *R(DGTC_SYS + 0));
+		return 0;
+	}
+	if (argc >= 4 && !strcmp(argv[2], "tx")) {
+		uint8_t m[12];
+		memset(m, 0, sizeof(m));
+		if (hex2bin(argv[3], m, 12) != 12) {
+			fprintf(stderr, "ploam tx needs exactly 12 bytes (24 hex digits)\n");
+			return 1;
+		}
+		unsigned mode = argc >= 5 ? (unsigned)strtoul(argv[4], NULL, 0) : 0;
+		int force = argc >= 6 ? atoi(argv[5]) : 0;
+		int rc = ploam_tx(m, mode, force);
+		printf("ploam tx: rc=%d mode=%u force=%d UGTC_SYS[14]=%08x [18]=%08x\n",
+		       rc, mode, force, *R(UGTC_SYS + 0x14), *R(UGTC_SYS + 0x18));
+		return rc ? 1 : 0;
+	}
+	if (argc >= 3 && !strcmp(argv[2], "reset")) {
+		ploam_reset();
+		printf("ploam reset: UGTC_SYS[14]=%08x [18]=%08x\n",
+		       *R(UGTC_SYS + 0x14), *R(UGTC_SYS + 0x18));
+		return 0;
+	}
+	if (argc >= 3 && !strcmp(argv[2], "mon")) {
+		double secs = argc >= 4 ? atof(argv[3]) : 5.0;
+		uint8_t m[12];
+		int loops = (int)(secs * 10), i;
+		uint32_t last_dgl = *R(DGTC_LINE + 0x18);
+		printf("ploam mon %.1fs: DGTC_LINE[18]=%08x tx_busy=%u\n",
+		       secs, last_dgl, *R(UGTC_SYS + 0x18) & 1);
+		for (i = 0; i < loops; i++) {
+			while (ploam_rx_one(m)) {
+				printf("[%5.1fs] rx: ", i / 10.0);
+				for (int k = 0; k < 12; k++)
+					printf("%02x", m[k]);
+				printf("\n");
+				fflush(stdout);
+			}
+			uint32_t dgl = *R(DGTC_LINE + 0x18);
+			if (dgl != last_dgl) {
+				printf("[%5.1fs] DGTC_LINE[18] %08x -> %08x\n", i / 10.0, last_dgl, dgl);
+				last_dgl = dgl;
+				fflush(stdout);
+			}
+			usleep(100000);
+		}
+		printf("ploam mon done: DGTC_LINE[18]=%08x DGTC_SYS[0]=%08x\n",
+		       *R(DGTC_LINE + 0x18), *R(DGTC_SYS + 0));
+		return 0;
+	}
+	fprintf(stderr, "usage: ploam rx [n] | tx <24hex> [mode] [force] | reset | mon [sec]\n");
+	return 1;
 }
 
 static int cmd_status(void)
@@ -313,8 +470,10 @@ int main(int argc, char **argv)
 {
 	if (argc < 2) {
 		fprintf(stderr,
-			"usage: %s rd <phys> [n] | wr <phys> <val> | status | "
-			"serdes_init [mode] [clk_hz] [delay_us] | spi <reg> <val>\n", argv[0]);
+			"usage: %s rd <phys> [n] | wr <phys> <val> | status | sta | "
+			"mac_init | serdes_init [mode] [clk_hz] [delay_us] | spi <reg> <val> | "
+			"readall | ploam rx [n] | ploam tx <24hex> [mode] [force] | "
+			"ploam reset | ploam mon [sec]\n", argv[0]);
 		return 1;
 	}
 	memfd = open("/dev/mem", O_RDWR | O_SYNC);
@@ -328,6 +487,8 @@ int main(int argc, char **argv)
 		return cmd_status();
 	if (!strcmp(argv[1], "sta"))
 		return cmd_sta();
+	if (!strcmp(argv[1], "ploam"))
+		return cmd_ploam(argc, argv);
 	if (!strcmp(argv[1], "mac_init"))
 		return cmd_mac_init();
 	if (!strcmp(argv[1], "serdes_init")) {
