@@ -1519,7 +1519,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +	rtnl_unlock();
 +}
 +
-+static void sd5116_pie_tx_timeout(struct net_device *ndev, unsigned int txqueue)
++static void sd5116_pie_tx_timeout(struct net_device *ndev)
 +{
 +	struct sd5116_pie *pie = netdev_priv(ndev);
 +
