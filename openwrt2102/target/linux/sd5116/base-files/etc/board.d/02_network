@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+
+. /lib/functions/uci-defaults.sh
+
+board_config_update
+
+case "$(board_name)" in
+huawei,hg8310|*)
+	ucidef_set_interface_lan "lan"
+	;;
+esac
+
+board_config_flush
+
+# OpenWrt 21.02: board_config_flush only dumps the json model; set the static
+# LAN address through uci afterwards (same 192.168.1.10/24 lab convention).
+uci -q set network.lan.ipaddr='192.168.1.10'
+uci -q set network.lan.netmask='255.255.255.0'
+uci -q commit network
+
+exit 0

@@ -1,0 +1,91 @@
+CONFIG_ARCH_HISI=y
+CONFIG_ARCH_MULTI_V7=y
+CONFIG_ARCH_MULTIPLATFORM=y
+CONFIG_ARCH_SD5116=y
+# Kernel 5.4 ARM only turns OF on via USE_OF; OpenWrt 21.02's generic
+# config-5.4 has "# CONFIG_USE_OF is not set".  All SD5116 drivers, DSA,
+# phylink and OF_MDIO depend on OF/OF_MDIO.
+CONFIG_USE_OF=y
+CONFIG_OF=y
+# Kernel 5.4 ARM is little-endian unless CONFIG_CPU_BIG_ENDIAN is enabled;
+# 5.4 has no CPU_LITTLE_ENDIAN symbol on ARM (6.18 added it).  Userland is
+# arm_cortex-a9_musl (LE), so keep big-endian off explicitly.
+# CONFIG_CPU_BIG_ENDIAN is not set
+CONFIG_ARM_APPENDED_DTB=y
+CONFIG_ARM_ATAG_DTB_COMPAT=y
+# CONFIG_SMP is not set
+# CONFIG_VFP is not set
+# CONFIG_NEON is not set
+CONFIG_BLOCK=y
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+CONFIG_TMPFS=y
+CONFIG_MTD=y
+CONFIG_MTD_BLOCK=y
+CONFIG_MTD_SPI_NOR=y
+# CONFIG_MTD_SPI_NOR_USE_4K_SECTORS is not set
+# 5.4 drivers/mtd/spi-nor has no MTD_SPI_NOR_SWP_DISABLE option; write
+# protection is cleared by the SFC driver probe (controller protect bit +
+# SR1 BP bits) and by sfc_tool unlock at boot.
+CONFIG_SPI=y
+CONFIG_SPI_MEM=y
+CONFIG_SPI_SD5116_SFC=y
+CONFIG_JFFS2_FS=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_XZ=y
+# OpenWrt generic config sets CONFIG_EXPERT=y and disables all XZ BCJ
+# filters, but mksquashfs builds the rootfs with the ARM BCJ filter
+# (xz filter id 0x7).  Without XZ_DEC_ARM every data block fails with
+# "xz decompression failed" (metadata blocks have no BCJ and still work).
+CONFIG_XZ_DEC_ARM=y
+CONFIG_NET=y
+CONFIG_INET=y
+CONFIG_NET_DSA=y
+CONFIG_NET_DSA_SD5116=y
+# tag_sd5116.c uses dsa_8021q_xmit()/dsa_8021q_remove_header() from
+# net/dsa/tag_8021q.c, which are stubs unless NET_DSA_TAG_8021Q is enabled
+CONFIG_NET_DSA_TAG_8021Q=y
+CONFIG_VLAN_8021Q=y
+CONFIG_SD5116_PIE=y
+CONFIG_MDIO_SD5116=y
+CONFIG_PHYLIB=y
+CONFIG_FIXED_PHY=y
+CONFIG_I2C=y
+CONFIG_I2C_CHARDEV=y
+CONFIG_I2C_DESIGNWARE_CORE=y
+CONFIG_I2C_DESIGNWARE_PLATFORM=y
+CONFIG_PINCTRL=y
+CONFIG_PINCTRL_SINGLE=y
+CONFIG_GPIOLIB=y
+CONFIG_GPIO_DWAPB=y
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_SERIAL_8250_NR_UARTS=2
+CONFIG_SERIAL_8250_RUNTIME_UARTS=2
+CONFIG_SERIAL_8250_DW=y
+CONFIG_SERIAL_OF_PLATFORM=y
+CONFIG_COMMON_CLK_SD5116=y
+CONFIG_MFD_SYSCON=y
+CONFIG_WATCHDOG=y
+CONFIG_SD5116_WATCHDOG=y
+CONFIG_NEW_LEDS=y
+CONFIG_LEDS_CLASS=y
+CONFIG_LEDS_GPIO=y
+CONFIG_LEDS_TRIGGERS=y
+CONFIG_UNIX98_PTYS=y
+CONFIG_DEBUG_LL=y
+CONFIG_DEBUG_LL_UART_8250=y
+CONFIG_DEBUG_UART_PHYS=0x1010f000
+CONFIG_DEBUG_UART_VIRT=0xfeb0f000
+CONFIG_DEBUG_UART_8250_WORD=y
+CONFIG_DEBUG_UART_8250_SHIFT=2
+CONFIG_EARLY_PRINTK=y
+CONFIG_KERNEL_XZ=y
+CONFIG_CC_OPTIMIZE_FOR_SIZE=y
+CONFIG_DEVMEM=y
+# CONFIG_STRICT_DEVMEM is not set
+# --- 32 MB RAM diet (firewall/odhcpd/ppp removed from seed.config) ---
+# CONFIG_IPV6 is not set
+# CONFIG_NETFILTER is not set
+# CONFIG_PPP is not set
+CONFIG_LOG_BUF_SHIFT=15
