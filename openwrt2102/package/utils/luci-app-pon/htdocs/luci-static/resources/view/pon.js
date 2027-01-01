@@ -67,7 +67,7 @@ return view.extend({
 		]);
 
 		var m = new form.Map('pon', _('PON'),
-			_('GPON ONU settings for the HG8310 (SD5116 + SD5171 PON BOB). Registration values are stored in /etc/config/pon; PLOAM registration and OMCI provisioning are not implemented yet, so they are not sent to the OLT at this stage.'));
+			_('GPON ONU settings for the HG8310 (SD5116 + SD5171 PON BOB). Registration values are stored in /etc/config/pon. PLOAM registration (O2-O5: SN, ranging, alloc-id, port-id) is implemented and can be run with "ponctl reg [secs]" over SSH; OMCI provisioning and LOID authentication are not implemented yet.'));
 
 		var s = m.section(form.NamedSection, 'main', 'pon', _('ONU registration'));
 		s.anonymous = true;
@@ -92,9 +92,8 @@ return view.extend({
 
 		o = s.option(form.Value, 'password', _('PLOAM password'));
 		o.depends('sn_mode', 'sn_password');
-		o.depends('sn_mode', 'loid_password');
 		o.password = true;
-		o.description = _('Password configured on the OLT (at most 10 bytes).');
+		o.description = _('PLOAM password configured on the OLT (at most 10 bytes). Only sent when the OLT sends Request_Password (message 0x09) after ranging. Leave empty for LOID authentication - LOID is carried in OMCI, not PLOAM.');
 
 		o = s.option(form.Value, 'loid', _('LOID'));
 		o.depends('sn_mode', 'loid');

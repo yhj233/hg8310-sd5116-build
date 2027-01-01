@@ -1,22 +1,23 @@
 #!/bin/sh
 # ponctl - HG8310 (SD5116 + SD5171 PON BOB) PON bring-up helper
 #
-# Usage: ponctl status | apply | reinit
+# Usage: ponctl status | apply | reinit | reg [secs]
 #
 # Config: /etc/config/pon section 'main' (LuCI: Network -> PON)
 #   enabled        1/0   run serdes_init + mac_init at boot (init.d/hg8310)
 #   sn_mode        sn | sn_password | loid | loid_password
-#   sn             GPON serial number (8 ASCII chars or 16 hex digits)
-#   password       PLOAM password
+#   sn             GPON serial number (12 chars VENDOR+8hex, 16 hex digits or 8 ASCII)
+#   password       PLOAM password (only used if the OLT sends Request_Password)
 #   loid           Logical ONU ID
 #   loid_password  LOID password
 #   omci           1/0   accept OLT OMCI provisioning (not implemented yet)
 #   vlan           internet VLAN id (0 = untagged)
 #   vlan_prio      internet VLAN 802.1p priority (0..7)
 #
-# NOTE: PLOAM registration and OMCI provisioning are NOT implemented yet.
-#       'apply' validates + commits the parameters and reports that they
-#       are stored only; the register-level bring-up is re-run by 'reinit'.
+# 'reg' runs gpon_probe's PLOAM registration state machine (O2 -> O3 -> O4 -> O5)
+# with the configured SN / PLOAM password. OMCI (used for LOID authentication and
+# service provisioning) is NOT implemented yet, so LOID/LOID password are stored
+# but not transmitted.
 
 CONF=pon
 SERDES_ARGS="0 100000000 1000"
@@ -152,6 +153,50 @@ do_reinit() {
 	return 0
 }
 
+do_reg() {
+	local secs mode sn pwd loid set
+	secs=${1:-30}
+	case "$secs" in
+	''|*[!0-9]*) echo "ponctl: secs must be a positive integer"; return 1 ;;
+	esac
+	mode=$(cfg sn_mode); mode=${mode:-sn}
+	sn=$(cfg sn); pwd=$(cfg password); loid=$(cfg loid)
+
+	if ! command -v gpon_probe >/dev/null 2>&1; then
+		echo "ponctl: gpon_probe not installed"
+		return 1
+	fi
+
+	# SN is required for PLOAM registration even in LOID modes; default to a
+	# neutral HWTC number if the user did not enter one.
+	[ -n "$sn" ] || sn="HWTC00000000"
+
+	set -- reg sn "$sn"
+	case "$mode" in
+	sn_password|loid_password)
+		if [ -n "$pwd" ]; then
+			if [ "${#pwd}" -le 10 ]; then
+				set -- "$@" pwd "$pwd"
+			elif [ "${#pwd}" -le 20 ] && is_hex "$pwd"; then
+				set -- "$@" pwdhex "$pwd"
+			else
+				echo "ponctl: PLOAM password must be <=10 chars or <=20 hex digits"
+				return 1
+			fi
+		fi
+		;;
+	esac
+	set -- "$@" secs "$secs"
+
+	echo "== PLOAM registration: mode=$mode sn=$sn secs=$secs =="
+	case "$mode" in
+	loid|loid_password)
+		echo "   note: LOID ($(show_secret "$loid")) is authenticated by OMCI, which is NOT implemented yet;"
+		echo "         only PLOAM registration (O2-O5) is attempted below." ;;
+	esac
+	gpon_probe "$@"
+}
+
 case "$1" in
 status)
 	do_status
@@ -160,13 +205,16 @@ apply)
 	do_validate || exit 1
 	uci -q commit "$CONF" || { echo "ponctl: uci commit failed"; exit 1; }
 	logger -t ponctl "apply: enabled=$(cfg enabled) mode=$(cfg sn_mode) sn=$(cfg sn) loid=$(cfg loid) vlan=$(cfg vlan) prio=$(cfg vlan_prio)"
-	echo "ponctl: settings saved (mode=$(cfg sn_mode)). PLOAM registration / OMCI are not implemented yet: these values are stored only and not sent to the OLT."
+	echo "ponctl: settings saved (mode=$(cfg sn_mode)). PLOAM registration is available via 'ponctl reg'; OMCI (LOID authentication / service provisioning) is not implemented yet."
 	;;
 reinit)
 	do_reinit
 	;;
+reg|register)
+	do_reg "$2"
+	;;
 *)
-	echo "usage: ponctl status|apply|reinit" >&2
+	echo "usage: ponctl status|apply|reinit|reg [secs]" >&2
 	exit 1
 	;;
 esac
