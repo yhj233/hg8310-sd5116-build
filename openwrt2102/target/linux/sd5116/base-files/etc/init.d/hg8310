@@ -4,8 +4,9 @@
 #   - SD5116S built-in PHY firmware patch + switch rebind
 #   - fix uhttpd/LAN uci defaults for the 100M lab setup
 #   - lab telnet root shell + watchdog feed
-#   (21.02 overlay = mtd partition labelled "rootfs_data" @0x840000, found by
-#    name by fstools; 21.02 fstools has no fstools_overlay_name= support)
+#   (21.02 overlay: DTS rootfs partition covers 0x440000-0xfc0000; the kernel
+#    squashfs-split turns its unused tail from 0x600000 into the only mtd
+#    named "rootfs_data" (9.75M), which fstools formats as jffs2 on first boot)
 #
 # NOTE: OpenWrt 21.02 runtime differences vs the self-built v8.14 rootfs:
 #   - stock busybox has no devmem/flash_eraseall -> enable both in seed.config
@@ -25,10 +26,16 @@ start() {
 	#   - uhttpd: listen on IPv4 :80 only (no IPv6 in this kernel) and disable
 	#     rfc1918_filter, otherwise http://192.168.1.10/ returns 403
 	if command -v uci >/dev/null 2>&1; then
-		if [ -f /etc/config/network ] && [ -z "$(uci -q get network.lan.ipaddr)" ]; then
-			uci -q set network.lan.ipaddr='192.168.1.10'
-			uci -q set network.lan.netmask='255.255.255.0'
-			uci -q commit network
+		# config_generate (S10boot) always rewrites network.lan from board.json
+		# with the default 192.168.1.1, overriding 02_network's uci set; force
+		# the lab address 192.168.1.10 here (S12 runs before S20network).
+		if [ -f /etc/config/network ]; then
+			cur="$(uci -q get network.lan.ipaddr)"
+			if [ -z "$cur" ] || [ "$cur" = "192.168.1.1" ]; then
+				uci -q set network.lan.ipaddr='192.168.1.10'
+				uci -q set network.lan.netmask='255.255.255.0'
+				uci -q commit network
+			fi
 		fi
 		if [ -f /etc/config/uhttpd ] && [ "$(uci -q get uhttpd.main.rfc1918_filter)" != "0" ]; then
 			uci -q set uhttpd.main.rfc1918_filter='0'

@@ -15,7 +15,7 @@ Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
  dtb-$(CONFIG_ARCH_INTEGRATOR) += \
 --- /dev/null
 +++ b/arch/arm/boot/dts/sd5116-huawei-hg8310.dts
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,144 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +/*
 + * Huawei EchoLife HG8310 GPON ONU (China Unicom CU, 2015)
@@ -87,10 +87,12 @@ Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
 +		 *   0x0c0000 flashcfg    256K  vendor cfg
 +		 *   0x100000 slave_param 256K  vendor params
 +		 *   0x140000 kernelA       3M  whwh + uImage(trampoline+zImage_dtb)
-+		 *   0x440000 rootfs         4M  squashfs (xz), mounted ro
-+		 *   0x840000 rootfs_data  7.5M  jffs2, OpenWrt 21.02 overlay (fstools finds the
-+		 *                              mtd partition named rootfs_data; 21.02 fstools
-+		 *                              has no overlay_name parameter)
++		 *   0x440000 rootfs      11.5M  squashfs (xz) + auto rootfs_data: the kernel
++		 *                              squashfs-split cuts the unused tail (from
++		 *                              0x600000) into the single "rootfs_data" mtd
++		 *                              (9.75M) that fstools formats as jffs2 overlay.
++		 *                              Do NOT add an explicit rootfs_data node: a
++		 *                              duplicate name makes fstools pick the wrong mtd.
 +		 *   0xfc0000 reserved    256K  U-Boot env (patched offset)
 +		 */
 +		partitions {
@@ -131,12 +133,7 @@ Subject: [PATCH] ARM: dts: add Huawei EchoLife HG8310 (SD5116)
 +
 +			partition@440000 {
 +				label = "rootfs";
-+				reg = <0x440000 0x400000>;
-+			};
-+
-+			partition@840000 {
-+				label = "rootfs_data";
-+				reg = <0x840000 0x780000>;
++				reg = <0x440000 0xb80000>;
 +			};
 +
 +			partition@fc0000 {

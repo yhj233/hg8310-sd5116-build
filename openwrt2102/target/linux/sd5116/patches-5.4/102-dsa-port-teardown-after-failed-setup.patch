@@ -1,0 +1,47 @@
+From: OpenWrt SD5116 port
+Subject: [PATCH] net: dsa: don't unregister devlink port twice after a failed port setup
+
+In 5.4, dsa_port_setup() unregisters the devlink port when dsa_slave_create()
+fails, but dsa_port_teardown() calls devlink_port_unregister() again
+unconditionally for DSA_PORT_TYPE_USER.  On SD5116 the LAN PHY is powered
+down during the first probe, so phylink_validate() returns -EINVAL and the
+slave is never created; the board init script then unbinds/rebinds the
+switch driver, and the second devlink_port_unregister() crashes with a
+NULL pointer dereference.  Clear the devlink port after the setup failure
+cleanup and only unregister it in teardown when the slave was created.
+
+---
+--- a/net/dsa/dsa2.c
++++ b/net/dsa/dsa2.c
+@@ -331,8 +331,10 @@
+ 		dsa_port_disable(dp);
+ 	if (err && dsa_port_link_registered)
+ 		dsa_port_link_unregister_of(dp);
+-	if (err && devlink_port_registered)
++	if (err && devlink_port_registered) {
+ 		devlink_port_unregister(dlp);
++		memset(dlp, 0, sizeof(*dlp));
++	}
+ 
+ 	return err;
+ }
+@@ -356,11 +358,15 @@
+ 		dsa_port_link_unregister_of(dp);
+ 		break;
+ 	case DSA_PORT_TYPE_USER:
++		/* dsa_port_setup() already unregistered the devlink port and
++		 * cleared it when dsa_slave_create() failed: don't unregister
++		 * it a second time.
++		 */
++		if (!dp->slave)
++			break;
+ 		devlink_port_unregister(dlp);
+-		if (dp->slave) {
+-			dsa_slave_destroy(dp->slave);
+-			dp->slave = NULL;
+-		}
++		dsa_slave_destroy(dp->slave);
++		dp->slave = NULL;
+ 		break;
+ 	}
+ }
