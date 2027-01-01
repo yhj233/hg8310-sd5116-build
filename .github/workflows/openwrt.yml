@@ -128,10 +128,10 @@ jobs:
           p = "include/kernel-defaults.mk"
           s = open(p, encoding="utf-8", newline="").read()
           needle = "\t$(SCRIPT_DIR)/kconfig.pl 'm+' '+' $(LINUX_DIR)/.config.target /dev/null $(LINUX_DIR)/.config.override > $(LINUX_DIR)/.config.set\n\t$(call Kernel/SetNoInitramfs)\n"
-          if "CONFIG_LOG_BUF_SHIFT=15\\n' >> $(LINUX_DIR)/.config.set" not in s:
+          if "CONFIG_LOG_BUF_SHIFT=15" not in s:
               assert needle in s, "kernel-defaults.mk Kernel/Configure needle not found"
               extra = (
-                  "\tsed -i -e '/^CONFIG_IPV6=/d' -e '/^CONFIG_LOG_BUF_SHIFT=/d' $(LINUX_DIR)/.config.set\n"
+                  "\tsed -i -e '/^CONFIG_IPV6=/d' -e '/^CONFIG_LOG_BUF_SHIFT=/d' $(LINUX_DIR)/.config.set &&\\\n"
                   "\tprintf '# CONFIG_IPV6 is not set\\nCONFIG_LOG_BUF_SHIFT=15\\n' >> $(LINUX_DIR)/.config.set\n"
               )
               s = s.replace(needle, needle + extra, 1)
@@ -140,12 +140,22 @@ jobs:
           else:
               print("kernel-defaults.mk already patched")
           PY
-          grep -n "CONFIG_LOG_BUF_SHIFT=15" include/kernel-defaults.mk
+          echo "== patched Kernel/Configure/Default =="
+          sed -n '115,136p' include/kernel-defaults.mk
+          # prepare already configured the kernel with the unpatched recipe;
+          # drop the stamps so Build re-runs the patched Kernel/Configure/Default.
+          rm -f build_dir/target-*/linux-*/linux-6.18.71/.configured \
+                build_dir/target-*/linux-*/linux-6.18.71/.configured-check
           echo "== [auto-config] done =="
 
       - name: Build OpenWrt (toolchain + kernel + rootfs)
         run: |
           cd openwrt-src
+          KDIR=$(ls -d build_dir/target-*/linux-sd5116_generic/linux-6.18.71 | head -1)
+          echo "== pre-build kernel config ($KDIR) =="
+          grep -nE '^CONFIG_(IPV6|NETFILTER|PPP|LOG_BUF_SHIFT)=|^# CONFIG_(IPV6|NETFILTER|PPP) is not set' "$KDIR/.config" || true
+          ls -la "$KDIR/.configured" "$KDIR/.configured-check" 2>/dev/null || true
+          grep -n "CONFIG_LOG_BUF_SHIFT=15" include/kernel-defaults.mk || true
           set -o pipefail
           make -j"$(nproc)" V=s 2>&1 | tee /tmp/build.log >/dev/null || {
             echo "===== BUILD FAILED ====="
@@ -156,6 +166,14 @@ jobs:
           }
           echo "BUILD OK"
           tail -5 /tmp/build.log
+          echo "== post-build kernel config =="
+          grep -nE '^CONFIG_(IPV6|NETFILTER|PPP|LOG_BUF_SHIFT)=|^# CONFIG_(IPV6|NETFILTER|PPP) is not set' "$KDIR/.config" || true
+          echo "== config.set / config.prev =="
+          grep -nE '^CONFIG_(IPV6|NETFILTER|PPP|LOG_BUF_SHIFT)=|^# CONFIG_(IPV6|NETFILTER|PPP) is not set' "$KDIR/.config.set" "$KDIR/.config.prev" 2>/dev/null || true
+          echo "== build.log Kernel/Configure trace =="
+          grep -n "kernel-defaults.mk\|kconfig.pl\|\.config\.set\|CONFIG_LOG_BUF_SHIFT" /tmp/build.log | tail -30 || true
+          grep -q '^# CONFIG_IPV6 is not set' "$KDIR/.config" || { echo "FATAL: final kernel .config still has IPv6 enabled"; exit 1; }
+          grep -q '^CONFIG_LOG_BUF_SHIFT=15' "$KDIR/.config" || { echo "FATAL: final kernel .config LOG_BUF_SHIFT != 15"; exit 1; }
 
       - name: Collect artifacts
         run: |
