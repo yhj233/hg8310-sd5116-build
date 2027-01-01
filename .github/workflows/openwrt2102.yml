@@ -85,7 +85,7 @@ jobs:
           ln -sf ../init.d/hg8310 openwrt-src/target/linux/sd5116/base-files/etc/rc.d/S12hg8310
           # 5.4 phylink/genphy negotiates 100M/Full by itself; the 6.18-era
           # phyforce daemon (re-forcing BMCR=0x2100 every 7s) breaks the link
-          # on 5.4 -> do NOT install S99phyforce.
+          # on 5.4 and has been removed (hg8310 no longer forces BMCR either).
           chmod +x openwrt-src/target/linux/sd5116/base-files/etc/init.d/hg8310 \
                    openwrt-src/target/linux/sd5116/base-files/etc/board.d/02_network
           cp openwrt2102/seed.config openwrt-src/.config

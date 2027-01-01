@@ -1,0 +1,17 @@
+{
+	"luci-app-pon": {
+		"description": "Grant access to PON configuration and diagnostics",
+		"read": {
+			"file": {
+				"/usr/sbin/ponctl": [ "exec" ],
+				"/usr/sbin/ponctl status": [ "exec" ],
+				"/usr/sbin/ponctl apply": [ "exec" ],
+				"/usr/sbin/ponctl reinit": [ "exec" ]
+			},
+			"uci": [ "pon" ]
+		},
+		"write": {
+			"uci": [ "pon" ]
+		}
+	}
+}

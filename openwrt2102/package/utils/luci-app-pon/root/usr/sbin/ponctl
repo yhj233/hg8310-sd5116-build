@@ -1,0 +1,155 @@
+#!/bin/sh
+# ponctl - HG8310 (SD5116 + SD5171 PON BOB) PON bring-up helper
+#
+# Usage: ponctl status | apply | reinit
+#
+# Config: /etc/config/pon section 'main' (LuCI: Network -> PON)
+#   enabled        1/0   run serdes_init + mac_init at boot (init.d/hg8310)
+#   sn_mode        sn | sn_password | loid | loid_password
+#   sn             GPON serial number (8 ASCII chars or 16 hex digits)
+#   password       PLOAM password
+#   loid           Logical ONU ID
+#   loid_password  LOID password
+#   omci           1/0   accept OLT OMCI provisioning (not implemented yet)
+#   vlan           internet VLAN id (0 = untagged)
+#
+# NOTE: PLOAM registration and OMCI provisioning are NOT implemented yet.
+#       'apply' validates + commits the parameters and reports that they
+#       are stored only; the register-level bring-up is re-run by 'reinit'.
+
+CONF=pon
+SERDES_ARGS="0 100000000 1000"
+
+cfg() { uci -q get "$CONF".main."$1" 2>/dev/null; }
+
+is_hex() {
+	case "$1" in
+	''|*[!0-9a-fA-F]*) return 1 ;;
+	esac
+	return 0
+}
+
+show_secret() {
+	if [ -n "$1" ]; then
+		echo "<set, ${#1} chars>"
+	else
+		echo "<unset>"
+	fi
+}
+
+do_status() {
+	local en mode sn pwd loid loidpwd vlan omci
+	en=$(cfg enabled); mode=$(cfg sn_mode); sn=$(cfg sn); pwd=$(cfg password)
+	loid=$(cfg loid); loidpwd=$(cfg loid_password); vlan=$(cfg vlan); omci=$(cfg omci)
+
+	echo "== PON configuration (/etc/config/pon) =="
+	printf "  %-14s %s\n" "enabled" "${en:-0}"
+	printf "  %-14s %s\n" "auth mode" "${mode:-sn}"
+	printf "  %-14s %s\n" "serial number" "${sn:-<unset>}"
+	printf "  %-14s %s\n" "PLOAM password" "$(show_secret "$pwd")"
+	printf "  %-14s %s\n" "LOID" "${loid:-<unset>}"
+	printf "  %-14s %s\n" "LOID password" "$(show_secret "$loidpwd")"
+	printf "  %-14s %s\n" "OMCI" "${omci:-0}"
+	printf "  %-14s %s\n" "internet VLAN" "${vlan:-0}"
+	echo
+	echo "== PON BOB / optical module (SFF-8472 A0/A2) =="
+	if command -v optic >/dev/null 2>&1; then
+		optic 2>&1 | sed 's/^/  /'
+	else
+		echo "  optic not installed"
+	fi
+	echo
+	echo "== GPON MAC (vendor hi_gpon register model) =="
+	if command -v gpon_probe >/dev/null 2>&1; then
+		gpon_probe sta 2>&1 | sed 's/^/  /'
+	else
+		echo "  gpon_probe not installed"
+	fi
+	echo
+	echo "== PON BOB MCU =="
+	if [ -c /dev/i2c-0 ] && [ -x /usr/bin/optic_init ]; then
+		optic_init status 2>&1 | sed 's/^/  /'
+	else
+		echo "  /dev/i2c-0 or optic_init missing"
+	fi
+}
+
+do_validate() {
+	local mode sn pwd n
+	mode=$(cfg sn_mode); mode=${mode:-sn}
+	sn=$(cfg sn); pwd=$(cfg password); n=0
+
+	case "$mode" in
+	sn|sn_password|loid|loid_password) ;;
+	*) echo "ponctl: invalid sn_mode '$mode'"; n=1 ;;
+	esac
+
+	if [ -n "$sn" ]; then
+		case "${#sn}" in
+		16)
+			is_hex "$sn" || { echo "ponctl: 16-digit sn must be hex, got '$sn'"; n=1; } ;;
+		12)
+			# 4-char vendor ID (ASCII) + 8 hex digits, e.g. HWTC12345678
+			local tail8
+			tail8=${sn#????}
+			is_hex "$tail8" || { echo "ponctl: sn form is 4 ASCII chars + 8 hex digits (e.g. HWTC12345678), got '$sn'"; n=1; } ;;
+		8)
+			;;
+		*)
+			echo "ponctl: sn must be 12 chars (VENDOR+8hex), 16 hex digits or 8 ASCII chars (got ${#sn} chars)"; n=1 ;;
+		esac
+	fi
+	if [ -n "$pwd" ] && [ "${#pwd}" -gt 20 ]; then
+		echo "ponctl: PLOAM password longer than 20 hex digits (10 bytes)"; n=1
+	fi
+	case "$mode" in
+	sn|sn_password)
+		[ -n "$sn" ] || { echo "ponctl: sn_mode=$mode needs option sn"; n=1; } ;;
+	loid|loid_password)
+		[ -n "$(cfg loid)" ] || { echo "ponctl: sn_mode=$mode needs option loid"; n=1; } ;;
+	esac
+	return $n
+}
+
+do_reinit() {
+	local out rc1 rc2
+	if ! command -v gpon_probe >/dev/null 2>&1; then
+		echo "ponctl: gpon_probe not installed"
+		return 1
+	fi
+	out=$(gpon_probe serdes_init $SERDES_ARGS 2>&1); rc1=$?
+	echo "== serdes_init (rc=$rc1) =="
+	echo "$out" | tail -4
+	if [ "$rc1" != 0 ]; then
+		echo "ponctl: serdes_init failed"
+		return 1
+	fi
+	out=$(gpon_probe mac_init 2>&1); rc2=$?
+	echo "== mac_init (rc=$rc2) =="
+	echo "$out" | tail -6
+	if [ "$rc2" != 0 ]; then
+		echo "ponctl: mac_init failed"
+		return 1
+	fi
+	echo "ponctl: SerDes + GPON MAC re-initialised"
+	return 0
+}
+
+case "$1" in
+status)
+	do_status
+	;;
+apply)
+	do_validate || exit 1
+	uci -q commit "$CONF" || { echo "ponctl: uci commit failed"; exit 1; }
+	logger -t ponctl "apply: enabled=$(cfg enabled) mode=$(cfg sn_mode) sn=$(cfg sn) loid=$(cfg loid) vlan=$(cfg vlan)"
+	echo "ponctl: settings saved (mode=$(cfg sn_mode)). PLOAM registration / OMCI are not implemented yet: these values are stored only and not sent to the OLT."
+	;;
+reinit)
+	do_reinit
+	;;
+*)
+	echo "usage: ponctl status|apply|reinit" >&2
+	exit 1
+	;;
+esac

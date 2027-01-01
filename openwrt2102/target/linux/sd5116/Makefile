@@ -30,6 +30,6 @@ include $(INCLUDE_DIR)/target.mk
 # itself so `make defconfig` cannot re-add them (see seed.config as well).
 DEFAULT_PACKAGES := $(filter-out firewall ip6tables iptables kmod-ipt-offload odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe,$(DEFAULT_PACKAGES))
 
-DEFAULT_PACKAGES += sfc-tool phy-patch optic optic-init gpon-init
+DEFAULT_PACKAGES += sfc-tool phy-patch optic optic-init gpon-init luci-app-pon
 
 $(eval $(call BuildTarget))

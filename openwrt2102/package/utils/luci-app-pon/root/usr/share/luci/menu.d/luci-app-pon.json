@@ -1,0 +1,13 @@
+{
+	"admin/network/pon": {
+		"title": "PON",
+		"order": 65,
+		"action": {
+			"type": "view",
+			"path": "pon"
+		},
+		"depends": {
+			"acl": [ "luci-app-pon" ]
+		}
+	}
+}

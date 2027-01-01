@@ -67,12 +67,11 @@ start() {
 			sleep 1
 			echo 11000000.switch > /sys/bus/platform/drivers/sd5116-switch/bind 2>/dev/null
 			sleep 1
-			# SD5116S built-in PHY after the vendor patch leaves autoneg
-			# unresolved: phylink reports 10Mbps/Half (or a bogus
-			# 1Gbps/Full), LAN is dead.  Force 100M full (BMCR=0x2100,
-			# MDIO cmd = phy1/reg0/write at 0x14600004) -> stable 100M.
-			command -v devmem >/dev/null 2>&1 && devmem 0x14600004 32 0x02100007 2>/dev/null
-			sleep 2
+			# 5.4 phylink + Generic PHY re-enable autonegotiation when
+			# lan comes up and negotiate 100M/Full by themselves (BMCR
+			# ends up 0x3100, BMSR aneg-complete=1): no BMCR force
+			# (0x2100) and no phyforce daemon needed on this kernel.
+			sleep 1
 		fi
 	fi
 
@@ -95,7 +94,7 @@ start() {
 	#     (0x1408xxxx..) out of their 0x89abcdef reset state;
 	#   mac_init => vendor hi_gpon: dn_init -> up_init -> idle_burst_init ->
 	#     gpon_start register writes (UGTC/DGTC/GPON_EXT/EPS/IPS/NNI).
-	if [ -x /usr/bin/gpon_probe ]; then
+	if [ -x /usr/bin/gpon_probe ] && [ "$(uci -q get pon.main.enabled)" != "0" ]; then
 		/usr/bin/gpon_probe serdes_init 0 100000000 1000 >/dev/null 2>&1
 		/usr/bin/gpon_probe mac_init >/dev/null 2>&1
 	fi
