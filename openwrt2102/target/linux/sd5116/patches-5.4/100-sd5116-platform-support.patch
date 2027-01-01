@@ -403,7 +403,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +obj-$(CONFIG_NET_DSA_SD5116) += sd5116.o
 --- /dev/null
 +++ b/drivers/net/dsa/sd5116.c
-@@ -0,0 +1,729 @@
+@@ -0,0 +1,732 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HiSilicon SD5116 embedded switch driver
@@ -894,7 +894,8 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +}
 +
 +static enum dsa_tag_protocol
-+sd5116_get_tag_protocol(struct dsa_switch *ds, int port)
++sd5116_get_tag_protocol(struct dsa_switch *ds, int port,
++			enum dsa_tag_protocol mprot)
 +{
 +	return DSA_TAG_PROTO_SD5116_8021Q;
 +}
@@ -1050,6 +1051,8 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +	.get_tag_protocol	= sd5116_get_tag_protocol,
 +	.setup			= sd5116_setup,
 +	.phylink_validate	= sd5116_phylink_validate,
++	.phylink_mac_link_down	= sd5116_mac_link_down,
++	.phylink_mac_link_up	= sd5116_mac_link_up,
 +	.get_sset_count		= sd5116_get_sset_count,
 +	.get_strings		= sd5116_get_strings,
 +	.get_ethtool_stats	= sd5116_get_ethtool_stats,
@@ -2367,7 +2370,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +obj-$(CONFIG_NET_DSA_TAG_SD5116_8021Q) += tag_sd5116.o
 --- /dev/null
 +++ b/net/dsa/tag_sd5116.c
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,96 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HiSilicon SD5116 switch tag support
@@ -2402,6 +2405,28 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +			      SD5116_TX_VID(dp->index));
 +}
 +
++/*
++ * 5.4.238 has no dsa_8021q_remove_header(). On entry skb->data points just
++ * past the TPID (at the TCI) because eth_type_trans() already pulled
++ * ETH_HLEN bytes. Move the two MAC addresses VLAN_HLEN bytes forward over
++ * the tag and rebuild the Ethernet header at mac_header + VLAN_HLEN, the
++ * same layout trick used by the upstream helper (5.7+).
++ */
++static struct sk_buff *sd5116_remove_vlan_header(struct sk_buff *skb)
++{
++	u8 *from = skb_mac_header(skb);
++	u8 *dest = from + VLAN_HLEN;
++
++	memmove(dest, from, ETH_HLEN - VLAN_HLEN);
++	skb_pull(skb, VLAN_HLEN);
++	skb_push(skb, ETH_HLEN);
++	skb_reset_mac_header(skb);
++	skb_reset_mac_len(skb);
++	skb_pull_rcsum(skb, ETH_HLEN);
++
++	return skb;
++}
++
 +static struct sk_buff *sd5116_rcv(struct sk_buff *skb,
 +				  struct net_device *netdev,
 +				  struct packet_type *pt)
@@ -2426,7 +2451,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +
 +	skb->offload_fwd_mark = 1;
 +
-+	return dsa_8021q_remove_header(skb);
++	return sd5116_remove_vlan_header(skb);
 +}
 +
 +static const struct dsa_device_ops sd5116_8021q_netdev_ops = {
