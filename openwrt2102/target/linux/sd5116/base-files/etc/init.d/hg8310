@@ -89,6 +89,17 @@ start() {
 		/usr/bin/optic_init seq >/dev/null 2>&1
 	fi
 
+	# GPON bring-up (reconstructed from vendor hi_bridge/hi_gpon.ko):
+	#   serdes_init => hi_kernel_dp_ponlink_init (PON SerDes clock + 36-entry
+	#     SerDes table); this also brings the GPON register blocks
+	#     (0x1408xxxx..) out of their 0x89abcdef reset state;
+	#   mac_init => vendor hi_gpon: dn_init -> up_init -> idle_burst_init ->
+	#     gpon_start register writes (UGTC/DGTC/GPON_EXT/EPS/IPS/NNI).
+	if [ -x /usr/bin/gpon_probe ]; then
+		/usr/bin/gpon_probe serdes_init 0 100000000 1000 >/dev/null 2>&1
+		/usr/bin/gpon_probe mac_init >/dev/null 2>&1
+	fi
+
 	# persistent overlay: fstools finds mtd "rootfs_data" (DTS label) and
 	# formats JFFS2 on first boot; do NOT mount it manually here.
 
@@ -106,7 +117,7 @@ start() {
 		done
 	) >/dev/null 2>&1 &
 
-	echo "hg8310: unlock+phy_patch+overlay+telnetd done" > /dev/kmsg 2>/dev/null
+	echo "hg8310: unlock+phy_patch+optic+gpon+overlay+telnetd done" > /dev/kmsg 2>/dev/null
 }
 
 stop() {
