@@ -1817,7 +1817,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +obj-$(CONFIG_SPI_SD5116_SFC)	+= spi-sd5116-sfc.o
 --- /dev/null
 +++ b/drivers/spi/spi-sd5116-sfc.c
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,298 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * HiSilicon SD5116 SPI flash controller (SFC300) driver
@@ -1849,6 +1849,7 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +#define SFC_CMD_SEL_CS		BIT(1)
 +#define SFC_CMD_ADDR_EN		BIT(3)
 +#define SFC_CMD_DUMMY_CNT	GENMASK(6, 4)	/* in bytes */
++#define SFC_CMD_DUMMY_MAX	7		/* max dummy bytes = FIELD_MAX(DUMMY_CNT) */
 +#define SFC_CMD_DATA_EN		BIT(7)
 +#define SFC_CMD_RW_READ		BIT(8)
 +#define SFC_CMD_DATA_CNT	GENMASK(14, 9)
@@ -1871,14 +1872,15 @@ Subject: [PATCH] ARM: add HiSilicon SD5116 GPON SoC platform support (5.4)
 +static bool sd5116_sfc_supports_op(struct spi_mem *mem,
 +				   const struct spi_mem_op *op)
 +{
-+	if (op->cmd.buswidth != 1 || op->cmd.nbytes != 1)
++	/* 5.4 struct spi_mem_op has no cmd.nbytes: command is always 1 byte */
++	if (op->cmd.buswidth != 1)
 +		return false;
 +	if (op->addr.nbytes &&
 +	    (op->addr.nbytes != 3 || op->addr.buswidth != 1))
 +		return false;
 +	if (op->dummy.nbytes &&
 +	    (op->dummy.buswidth != 1 ||
-+	     op->dummy.nbytes > FIELD_MAX(SFC_CMD_DUMMY_CNT)))
++	     op->dummy.nbytes > SFC_CMD_DUMMY_MAX))
 +		return false;
 +	if (op->data.nbytes && op->data.buswidth != 1)
 +		return false;
