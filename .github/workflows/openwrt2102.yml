@@ -83,9 +83,10 @@ jobs:
           cp -r openwrt2102/package/utils/* openwrt-src/package/utils/
           mkdir -p openwrt-src/target/linux/sd5116/base-files/etc/rc.d
           ln -sf ../init.d/hg8310 openwrt-src/target/linux/sd5116/base-files/etc/rc.d/S12hg8310
-          ln -sf ../init.d/phyforce openwrt-src/target/linux/sd5116/base-files/etc/rc.d/S99phyforce
+          # 5.4 phylink/genphy negotiates 100M/Full by itself; the 6.18-era
+          # phyforce daemon (re-forcing BMCR=0x2100 every 7s) breaks the link
+          # on 5.4 -> do NOT install S99phyforce.
           chmod +x openwrt-src/target/linux/sd5116/base-files/etc/init.d/hg8310 \
-                   openwrt-src/target/linux/sd5116/base-files/etc/init.d/phyforce \
                    openwrt-src/target/linux/sd5116/base-files/etc/board.d/02_network
           cp openwrt2102/seed.config openwrt-src/.config
           cd openwrt-src
