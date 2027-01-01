@@ -40,6 +40,40 @@ jobs:
           git clone --depth 1 --branch master https://github.com/openwrt/openwrt.git openwrt-src
           git -C openwrt-src log -1 --format='OpenWrt base: %H %ad %s'
 
+      - name: Restore host tools cache
+        id: cache-host
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            openwrt-src/staging_dir/host
+            openwrt-src/build_dir/host
+          key: owrt-host-20270101
+
+      - name: Restore toolchain cache
+        id: cache-toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            openwrt-src/staging_dir/toolchain-*
+            openwrt-src/build_dir/toolchain-*
+          key: owrt-toolchain-20270101
+
+      - name: Restore downloads cache
+        id: cache-dl
+        uses: actions/cache/restore@v4
+        with:
+          path: openwrt-src/dl
+          key: owrt-dl-20270101
+
+      - name: Normalize mtimes so restored stamps count as up to date
+        run: |
+          # OpenWrt decides whether host tools / toolchain need rebuilding by
+          # comparing source mtimes against stamp files.  Restored caches carry
+          # the old build stamps; freshly cloned sources are always newer, so
+          # flatten every mtime to the same instant to keep cached stamps valid.
+          find openwrt-src -exec touch -h -d '2020-01-01 00:00:00' {} +
+          echo "normalized $(find openwrt-src | wc -l) paths"
+
       - name: Apply SD5116 target and local packages
         run: |
           cp -r openwrt/target/linux/sd5116 openwrt-src/target/linux/sd5116
@@ -174,6 +208,31 @@ jobs:
           grep -n "kernel-defaults.mk\|kconfig.pl\|\.config\.set\|CONFIG_LOG_BUF_SHIFT" /tmp/build.log | tail -30 || true
           grep -q '^# CONFIG_IPV6 is not set' "$KDIR/.config" || { echo "FATAL: final kernel .config still has IPv6 enabled"; exit 1; }
           grep -q '^CONFIG_LOG_BUF_SHIFT=15' "$KDIR/.config" || { echo "FATAL: final kernel .config LOG_BUF_SHIFT != 15"; exit 1; }
+
+      - name: Save host tools cache
+        if: success() && steps.cache-host.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            openwrt-src/staging_dir/host
+            openwrt-src/build_dir/host
+          key: owrt-host-20270101
+
+      - name: Save toolchain cache
+        if: success() && steps.cache-toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            openwrt-src/staging_dir/toolchain-*
+            openwrt-src/build_dir/toolchain-*
+          key: owrt-toolchain-20270101
+
+      - name: Save downloads cache
+        if: success() && steps.cache-dl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: openwrt-src/dl
+          key: owrt-dl-20270101
 
       - name: Collect artifacts
         run: |
