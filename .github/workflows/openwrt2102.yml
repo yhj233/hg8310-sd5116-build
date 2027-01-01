@@ -110,24 +110,15 @@ jobs:
       - name: Configure (defconfig)
         run: |
           cd openwrt-src
-          cp .config /tmp/seed.config.pre
+          # ./scripts/feeds update/install invoke make, which rewrites .config.
+          # At that moment the luci feed packages are not yet in the scanned
+          # tmp/.config-package.in, so the CONFIG_PACKAGE_luci*=y lines from the
+          # seed get treated as unknown symbols and dropped.  Re-copy the seed
+          # now that feeds are installed, then run defconfig.
+          cp ../openwrt2102/seed.config .config
           make defconfig
-          echo "== DEBUG seed luci lines =="
-          grep -n 'luci\|uhttpd' /tmp/seed.config.pre | head -20 || true
-          echo "== DEBUG after defconfig luci lines (all, incl. not-set) =="
-          grep -n 'PACKAGE_luci\|PACKAGE_uhttpd' .config | head -40 || true
-          echo "== DEBUG tmp dir =="
-          ls tmp/ | head -20 || true
-          echo "== DEBUG config-package.in luci-base =="
-          grep -n -A18 '^config PACKAGE_luci-base$' tmp/.config-package.in | head -40 || true
-          echo "== DEBUG config-package.in luci-lib-nixio =="
-          grep -n -A16 '^config PACKAGE_luci-lib-nixio$' tmp/.config-package.in | head -30 || true
-          echo "== DEBUG config-package.in luci-base menu/deps =="
-          grep -n 'luci-base' tmp/.config-package.in | head -20 || true
-          echo "== DEBUG packageinfo luci-base =="
-          awk '/^Package: luci-base$/{f=1} f{print} f&&/^$/{exit}' tmp/.packageinfo | head -35 || true
-          echo "== DEBUG config-package.in depends containing luci =="
-          grep -n 'depends on.*luci\|select.*luci-base' tmp/.config-package.in | head -20 || true
+          echo "== packageinfo luci-base count =="
+          grep -c '^Package: luci-base$' tmp/.packageinfo || true
           echo "== target config =="
           grep -E '^CONFIG_TARGET_(sd5116|ROOTFS|KERNEL|PROFILE)|^CONFIG_SOFT_FLOAT|^CONFIG_BUSYBOX_CONFIG_(TELNETD|TELNET|DEVMEM|FLASH_ERASEALL)|^CONFIG_KERNEL_DEVMEM' .config | head -50
           echo "== luci/uhttpd packages =="
